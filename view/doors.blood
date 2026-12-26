@@ -1,0 +1,110 @@
+// What a page can ask of a plant. Each canvas has its own. Points of the picture go from -1 to 1 both ways with up positive.
+namespace view
+
+@export("bloodroot_start")
+pub fn start(subject: u32, seed: u32) -> u64 needs { stage.Card } { std.hot.box_new(App.new(subject, seed)) }
+
+/// Another subject or seed on the same canvas.
+@export("bloodroot_sow")
+pub fn sow(it: u64, subject: u32, seed: u32) needs { stage.Card } { std.hot.with_box_mut<App, ()>(it, { a => a.sow(subject, seed) }) }
+
+@export("bloodroot_size")
+pub fn size(it: u64, width: u32, height: u32) needs { stage.Card } {
+    std.hot.with_box_mut<App, ()>(it, { a =>
+        a.width = std.num.max(width, 1)
+        a.height = std.num.max(height, 1)
+        medium.size(a.width, a.height)
+    })
+}
+
+/// The part of the canvas the plant is fitted into: its middle, and how wide and high it is as a share of the canvas.
+@export("bloodroot_room")
+pub fn room(it: u64, x: f32, y: f32, wide: f32, high: f32) {
+    std.hot.with_box_mut<App, ()>(it, { a => a.room = Room { x, y, wide: std.num.max(wide, 0.05), high: std.num.max(high, 0.05) } })
+}
+
+/// `grown` is the moment of its life, 0 to 1, and `clock` the seconds that wind and changes of medium run by. Answers 1 while something moves on its own.
+@export("bloodroot_draw")
+pub fn draw(it: u64, grown: f32, clock: f32) -> u32 needs { stage.Card } { std.hot.with_box_mut<App, u32>(it, { a => if a.draw(grown, clock) { 1 } else { 0 } }) }
+
+/// Starts a change of medium at the place of the plant nearest to a point of the picture.
+@export("bloodroot_change")
+pub fn change(it: u64, to: u32, x: f32, y: f32, grown: f32) needs { stage.Card } { std.hot.with_box_mut<App, ()>(it, { a => a.change(to, a.pick(x, y, grown)) }) }
+
+/// Starts one at the root.
+@export("bloodroot_change_root")
+pub fn change_root(it: u64, to: u32) needs { stage.Card } { std.hot.with_box_mut<App, ()>(it, { a => a.change(to, Pick.root()) }) }
+
+/// All of it is in this medium at once.
+@export("bloodroot_medium")
+pub fn medium_now(it: u64, to: u32) {
+    std.hot.with_box_mut<App, ()>(it, { a =>
+        a.medium = to.to_f32()
+        a.changes.clear()
+    })
+}
+
+/// How many changes of medium are under way.
+@export("bloodroot_changes")
+pub fn changes(it: u64) -> u32 { std.hot.with_box_mut<App, u32>(it, { a => a.changes.len().to_u32() }) }
+
+/// A finger on the picture. It presses from 0 for none, over a light brush, to 1 for one that holds.
+@export("bloodroot_touch")
+pub fn touch(it: u64, x: f32, y: f32, press: f32, grown: f32) { std.hot.with_box_mut<App, ()>(it, { a => a.touched(x, y, press, grown) }) }
+
+/// How far a point lies beside the plant, in halves of the picture's height.
+@export("bloodroot_beside")
+pub fn beside(it: u64, x: f32, y: f32, grown: f32) -> f32 { std.hot.with_box_mut<App, f32>(it, { a => a.pick(x, y, grown).off }) }
+
+@export("bloodroot_wind")
+pub fn wind(it: u64, strength: f32) { std.hot.with_box_mut<App, ()>(it, { a => a.wind.goal = strength }) }
+
+/// How much of it is night, 0 to 1. A meadow is dimmed by it. No other plant changes.
+@export("bloodroot_night")
+pub fn night(it: u64, much: f32) { std.hot.with_box_mut<App, ()>(it, { a => a.night = much }) }
+
+@export("bloodroot_turn")
+pub fn turn(it: u64, yaw: f32, pitch: f32) {
+    std.hot.with_box_mut<App, ()>(it, { a =>
+        a.yaw.goal = yaw
+        a.pitch.goal = std.num.clamp(pitch, -0.05, 1.2)
+    })
+}
+
+/// How much comes to life between two moments, 1 for the average of its whole life.
+@export("bloodroot_flush")
+pub fn flush(it: u64, from: f32, to: f32) -> f32 { std.hot.with_box_mut<App, f32>(it, { a => a.flush(from, to) }) }
+
+/// What a backdrop has to know of the camera: 0 how high the horizon lies in the picture, 1 half the picture's height in the world where the plant stands, 2 how far it is turned,
+/// 3 and 4 where its foot is, 5 how strong the wind is, 6 how far the plant reaches out, 7 to 13 where the eye is and looks, as `Camera.stands` has it, 14 how high the plant
+/// gets, 15 how far its soil reaches, 0 for a field, and 16 the moment of its life. A field counts its turn from where its way back ends.
+@export("bloodroot_scene")
+pub fn scene(it: u64, what: u32, moment: f32) -> f32 {
+    std.hot.with_box_mut<App, f32>(it, { a =>
+        let grown = a.held(moment)
+        let c = a.camera(grown)
+        let foot = c.seen([0.0, 0.0, 0.0])
+        let s = c.stands()
+        let turn = a.yaw.at + (if a.subject == growth.FIELD { on_path(grown, 4) - on_path(1.0, 4) } else { 0.0 })
+        let all: [f32; 17] = [c.horizon(), foot[2] * c.open, turn, foot[0], foot[1], a.wind.at, a.views.sight(grown).round, s[0], s[1], s[2], s[3], s[4], s[5], s[6], a.views.tall, a.views.soil, grown]
+        all[std.num.min(what, 16).to_u64()]
+    })
+}
+
+@export("bloodroot_sky_start")
+pub fn sky_start(medium: u32) -> u64 needs { stage.Card } { std.hot.box_new(Sky.new(medium.to_f32())) }
+
+/// Another medium comes over the backdrop from a point of the picture.
+@export("bloodroot_sky_change")
+pub fn sky_change(it: u64, to: u32, x: f32, y: f32) { std.hot.with_box_mut<Sky, ()>(it, { s => s.change(to.to_f32(), x, y) }) }
+
+@export("bloodroot_sky_medium")
+pub fn sky_medium(it: u64, to: u32) { std.hot.with_box_mut<Sky, ()>(it, { s => s.now(to.to_f32()) }) }
+
+/// Says one of the numbers that `scene` answers, for the next picture.
+@export("bloodroot_sky_scene")
+pub fn sky_scene(it: u64, what: u32, number: f32) { std.hot.with_box_mut<Sky, ()>(it, { s => s.scene[std.num.min(what, 16).to_u64()] = number }) }
+
+/// `night` is how much of it is night, 0 to 1.
+@export("bloodroot_sky_draw")
+pub fn sky_draw(it: u64, width: f32, height: f32, clock: f32, night: f32) needs { stage.Card } { std.hot.with_box_mut<Sky, ()>(it, { s => s.draw(width, height, clock, night) }) }

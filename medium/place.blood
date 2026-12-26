@@ -1,0 +1,169 @@
+// What every medium wants to know of a place before it paints: where the sun is, where the veins run, how old it is.
+namespace medium
+
+// Notes on its text, which travels to the card without them:
+// - `own`: A number of its own, 0 to 1.
+// - `n`, `v`: Out of the side that is looked at, and toward the eye.
+// - `sun_`, `lit`: The sun on this side, below 0 when it stands behind, and how much of it gets here.
+// - `ripe`, `grown`, `open`, `thin`: How ripe the tissue is, 0 to 1, how unfolded, how open to the sky, how much light passes through.
+// - `at`: Across from -1 to 1 and along from 0 to 1. Stems have the turn and the sap distance.
+// - `skin`, `point`: Coordinates on the skin for roughness, in units of the world, and how long a point of the picture is in them.
+// - `rib`, `vein`, `bulge`: The middle rib, and the veins that leave it, 1 in the middle of a line. `bulge` rises between them.
+// - `bare`, `wet`: 1 on bare sawn wood. Old wood is dry and grey, 0, until life comes back to it, 1.
+// - `litter`: Last year's leaves lie on the ground and are of its kind.
+// - `cover`: How much of the ground the undergrowth hides, where no blade is drawn for it.
+// - `slope`: How the skin slopes between two veins, across and along.
+// - `rim`: How far in from the edge of the organ, in units of the world.
+// - `wide`: How many points of the picture it is wide, from its middle to its edge. What is finer than a hand can draw is painted as one mass.
+// - `bark`: Roughness on the skin of an axis. It goes round without an edge at any thickness, and stays where it is while the axis swells.
+// - `plates`: Plates of bark with furrows between them, 0 in a furrow. They are longer than wide, and no two run quite the same way.
+// - `sunlight`: How much of the sun gets to a place, seen through a small round hole so that the edge of the shade is soft. The hole is turned by chance for
+//   every point of the picture where a place is living. What is drawn by hand has one hole for all, or its shade would crawl over a leaf that moves.
+// - `field`: 1 for what belongs to a meadow: its blades, seeds and undergrowth. There `land` holds how near a place lies to the crest of a hill, how
+//   far up on a clump of grass, and how far off in the haze.
+// - `line_`: A line that never gets thinner than the picture can hold: it grows faint instead.
+// - `rings`: The rings of a sawn face, the fine ones fading where the picture cannot hold them, and the cracks that run out from the heart: 1 in a dark line.
+// - Each crack has a turn of its own, begins near the heart and gets no farther than chance lets it.
+// - A cut pole stays as dry as it is. Only what has roots drinks again.
+// - `tilted`: Tilts a normal by how the skin slopes across and along.
+fn place() -> shade.Piece {
+    shade.piece("place", [body.frame(), body.surface_in(), grid()], shade.Glsl"""
+        uniform sampler2DShadow t6_shade;
+        const int WOOD = ${growth.WOOD.to_i32()}, STEM = ${growth.STEM.to_i32()}, TENDRIL = ${growth.TENDRIL.to_i32()}, ROOT = ${growth.ROOT.to_i32()};
+        const int LEAF = ${growth.LEAF.to_i32()}, PETAL = ${growth.PETAL.to_i32()}, BUD = ${growth.BUD.to_i32()}, MOSS = ${growth.MOSS.to_i32()}, BLADE = ${growth.BLADE.to_i32()}, HEART = ${growth.HEART.to_i32()}, GROUND = ${growth.GROUND.to_i32()};
+        const int THREAD = ${growth.THREAD.to_i32()}, STAR = ${growth.STAR.to_i32()}, CAP = ${growth.CAP.to_i32()}, SEED = ${growth.SEED.to_i32()};
+
+        struct Place {
+          int kind;
+          float own;
+          vec3 n, v;
+          float sun_, lit;
+          float ripe, grown, open, thin;
+          vec2 at;
+          vec2 skin; float point;
+          float rib, vein, bulge;
+          float bare, wet;
+          bool litter;
+          float cover;
+          bool field; vec3 land;
+          vec2 slope;
+          float rim;
+          float wide;
+        };
+
+        bool woody(int kind) { return kind == WOOD || kind == ROOT; }
+        bool petals(int kind) { return kind == PETAL || kind == STAR || kind == BUD; }
+        bool axis_(int kind) { return kind < 8; }
+
+        vec4 bark(float turn, float sap, float radius, vec2 fine) {
+          float size = log2(max(radius, 0.004) * 6.28318 * fine.x), low = floor(size), f = smoothstep(0.0, 1.0, size - low);
+          vec2 one = vec2(max(exp2(low), 1.0) * turn, sap * fine.y), two = vec2(max(exp2(low + 1.0), 1.0) * turn, sap * fine.y);
+          vec2 dx = vec2(0.0, dFdx(one.y)), dy = vec2(0.0, dFdy(one.y));
+          return mix(textureGrad(t5_grain, one, dx, dy), textureGrad(t5_grain, two, dx, dy), f);
+        }
+
+        float plates(float turn, float sap) {
+          float bend = textureLod(t5_grain, vec2(turn, sap * 0.6), 2.0).b;
+          vec4 a = bark(turn + 0.035 * bend, sap, s_skin.z, vec2(1.7, 0.20)), b = bark(turn, sap, s_skin.z, vec2(4.0, 0.9));
+          return smoothstep(0.03, 0.40, a.a * 0.75 + b.a * 0.30 + (b.r - 0.5) * 0.25);
+        }
+
+        float sunlight(vec3 at, vec3 n) {
+          vec3 l = sun.xyz;
+          at += n * (dot(n, l) < 0.0 ? -0.006 : 0.006) + l * 0.012;
+          vec3 q = (sun_lens * vec4(at, 1.0)).xyz * 0.5 + 0.5;
+          if (any(greaterThan(abs(q - 0.5), vec3(0.499)))) return 1.0;
+          bool living = mediums.x < 0.5;
+          for (int i = 0; i < 3; ++i) if (s_passed[i] > 0.0) living = mediums[i + 1] < 0.5;
+          float a = living ? dice(gl_FragCoord.xy) * 6.283 : 0.4, sum = 0.0;
+          vec2 r = vec2(cos(a), sin(a)) * 1.7 / float($SHADE_WIDE);
+          sum += texture(t6_shade, vec3(q.xy + r, q.z)) + texture(t6_shade, vec3(q.xy - r, q.z));
+          r = vec2(-r.y, r.x) * 0.55;
+          return (sum + texture(t6_shade, vec3(q.xy + r, q.z)) + texture(t6_shade, vec3(q.xy - r, q.z))) * 0.25;
+        }
+
+        float line_(float away, float half_, float point) {
+          float w = max(half_, point * 0.6);
+          return (1.0 - smoothstep(w - point * 0.6, w + point * 0.6, away)) * min(half_ / w, 1.0);
+        }
+
+        vec2 rings(Place p) {
+          float a = p.at.x * 6.28318, r = s_skin.z;
+          vec4 bend = textureLod(t5_grain, vec2(cos(a), sin(a)) * r * 0.7 + 0.5, 1.0);
+          float at = (r + (bend.r - 0.5) * 0.05) * 62.0, step_ = 1.0 - smoothstep(0.25, 0.8, fwidth(at));
+          float year = floor(at), dark = smoothstep(0.35, 0.95, fract(at)) * smoothstep(1.0, 0.97, fract(at)) * (0.45 + 0.55 * dice(vec2(year, 4.0)));
+          float t = p.at.x * 11.0 + (bend.b - 0.5) * 0.5, n = mod(floor(t), 11.0), away = abs(fract(t) - 0.5 - 0.3 * (dice(vec2(n, 2.0)) - 0.5)) / 11.0 * 6.28318 * r;
+          float far_ = 0.10 + 0.30 * dice(vec2(n, 8.0));
+          float crack = line_(away, 0.0045 * smoothstep(far_, 0.0, r) * smoothstep(0.0, 0.03, r), p.point) * step(r, far_);
+          return vec2(mix(0.28, dark, step_), crack);
+        }
+
+        Place here() {
+          Place p;
+          p.kind = int(s_who.x + 0.5); p.own = s_who.y;
+          p.v = normalize(eye.xyz - s_at);
+          p.n = normalize(s_normal);
+          if (dot(p.n, p.v) < 0.0 && !axis_(p.kind)) p.n = -p.n;
+          p.sun_ = dot(p.n, sun.xyz);
+          p.lit = sunlight(s_at, p.n);
+          p.grown = s_life.y; p.open = s_life.z; p.thin = s_life.w;
+          p.ripe = smoothstep(0.02, 0.34, s_life.x) * p.grown;
+          p.rib = p.vein = 0.0; p.bulge = 0.5; p.slope = vec2(0.0); p.bare = 0.0; p.litter = false; p.cover = 0.0;
+          p.field = p.kind == BLADE || p.kind == SEED || (p.kind == GROUND && s_skin.w <= 1e-6);
+          if (p.field) {
+            float off = distance(eye.xyz, s_at);
+            vec4 g = texture(t5_grain, s_at.xz * 0.37), broad = texture(t5_grain, s_at.xz * 0.043);
+            p.land = vec3(smoothstep(0.1, 0.9, 0.5 * broad.b + 0.5 * smoothstep(-0.7, 1.3, s_at.y)), g.r, 1.0 - exp(-max(off - 3.0, 0.0) * 0.055));
+          }
+          p.wet = smoothstep(0.12, 0.55, time.x + 0.25 * (texture(t5_grain, s_at.xz + s_at.y * 0.7).r - 0.5));
+          if (axis_(p.kind)) {
+            p.own = dice(vec2(p.own, 3.0));
+            p.at = vec2(s_skin.y, s_skin.x);
+            p.skin = vec2(s_skin.y * 6.28318 * s_skin.z, s_skin.x);
+            p.point = max(fwidth(s_skin.x), 1e-5);
+            p.rim = 1.0;
+            p.wide = s_skin.z / p.point;
+            p.wet *= mix(0.3, 1.0, smoothstep(0.07, 0.16, s_skin.z));
+            p.bare = p.kind == WOOD ? clamp(s_skin.w, 0.0, 1.0) : 0.0;
+            return p;
+          }
+          p.litter = p.kind == GROUND && s_skin.w > 1e-6 && s_skin.w < 0.5;
+          if (p.kind == GROUND && p.field) p.cover = clamp(s_life.y, 0.0, 1.0) * mix(0.45, 1.0, smoothstep(1.0, 3.5, distance(eye.xyz, s_at)));
+          if ((p.kind == GROUND && !p.litter) || (p.kind == MOSS && s_life.w < 0.5)) {
+            p.at = vec2(0.0, p.kind == MOSS ? 0.35 : s_skin.z); p.skin = s_at.xz; p.rim = 1.0; p.wide = p.kind == MOSS ? 0.0 : 100.0;
+            p.point = max(length(fwidth(s_at.xz)), 1e-5);
+            return p;
+          }
+          float x = abs(s_skin.y), across = x * s_skin.w, along = s_skin.z, long_ = s_skin.x / max(along, 0.01);
+          p.at = s_skin.yz;
+          p.skin = vec2(s_skin.y * s_skin.w, s_skin.x) + vec2(p.own * 7.3, p.own * 3.1);
+          p.point = max(length(vec2(fwidth(s_skin.y) * s_skin.w, fwidth(s_skin.x))) * 0.7, 1e-5);
+          p.rim = s_skin.w - across;
+          p.wide = s_skin.w / max(fwidth(s_skin.y) * s_skin.w, 1e-6);
+          if (p.kind == BLADE) {
+            p.rib = line_(across, s_skin.w * 0.12, p.point);
+            p.vein = 0.5 + 0.5 * cos(s_skin.y * 14.0);
+            p.vein *= clamp(1.0 - p.point / s_skin.w * 5.0, 0.0, 1.0);
+          } else if (petals(p.kind)) {
+            float fan = s_skin.y * 5.0 / (0.55 + 0.45 * along);
+            p.vein = pow(0.5 + 0.5 * cos(fan * 6.28318), 6.0) * smoothstep(1.0, 0.25, along + 0.25 * sin(floor(fan + 0.5) * 2.7)) * clamp(1.4 - 26.0 / p.wide, 0.0, 1.0);
+            p.rib = line_(across, long_ * 0.006, p.point) * (1.0 - along);
+          } else if (p.kind == LEAF || p.litter) {
+            p.rib = line_(across, long_ * 0.012 * (1.15 - along), p.point);
+            float a = across / max(long_, 0.01), q = (along - a * (0.75 + 0.9 * a)) * 7.5 + (s_skin.y > 0.0 ? 0.5 : 0.0);
+            float off = abs(fract(q) - 0.5);
+            p.vein = line_(off * long_ / 7.5 * 0.8, long_ * 0.0055 * (1.0 - 0.7 * x), p.point) * smoothstep(1.0, 0.8, x) * smoothstep(0.0, 0.08, along);
+            p.slope = vec2(-0.6 * sign(s_skin.y), 1.0) * sin(fract(q) * 6.28318) * smoothstep(1.0, 0.7, x) * clamp(1.5 - p.point / long_ * 60.0, 0.0, 1.0);
+            p.bulge = smoothstep(0.0, 0.42, off) * smoothstep(0.0, 0.05, a) * smoothstep(1.0, 0.7, x);
+            off = texture(t5_grain, p.skin / max(long_, 0.05) * 1.3).a;
+            p.vein = max(p.vein, 0.35 * (1.0 - smoothstep(0.0, 0.14, off)) * clamp(1.4 - p.point / long_ * 160.0, 0.0, 1.0));
+          }
+          return p;
+        }
+
+        vec3 tilted(vec3 n, vec2 slope) {
+          vec3 along = normalize(s_along - n * dot(n, s_along));
+          return normalize(n - cross(along, n) * slope.x - along * slope.y);
+        }
+        """)
+}

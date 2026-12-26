@@ -1,0 +1,17 @@
+namespace body
+
+/// Stems the first plant sends over the ground.
+const RUNNERS: u32 = 7
+
+fn runner() -> shade.Piece {
+    shade.piece("runner", [frame(), ground()], shade.Glsl"""
+        /// Where a runner lies, so far from the first plant.
+        vec2 runs(uint n, float far_) {
+          vec3 l = dice(uvec3(n, 3u, 4u));
+          float a = (float(n) + 0.7 * l.x) * 6.2831853 / float($RUNNERS) + (0.5 * sin(far_ * (3.0 + 3.0 * l.y) + 6.0 * l.z) - 0.5 * sin(6.0 * l.z)) * min(far_ * 2.0, 1.0);
+          return vec2(cos(a), sin(a)) * far_;
+        }
+        /// When its tip gets there.
+        float ran(uint n, float far_) { return 0.19 + 0.02 * dice(uvec3(n, 3u, 5u)).x + 0.17 * pow(far_, 0.8); }
+        """)
+}

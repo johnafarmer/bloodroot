@@ -1,0 +1,54 @@
+// Says how a mesh lies in its buffers, one part after another.
+namespace stage
+
+pub struct Layout {
+    parts: Vec<u32>
+}
+
+pub fn Layout.new() -> Layout { Layout { parts: [] } }
+
+/// How many bytes `many` numbers of a kind take.
+pub fn bytes_of(kind: u32, many: u32) -> u32 {
+    match kind {
+        F32 | U32 => many * 4,
+        F16 | I16_NORMAL | U16_NORMAL | U16 => many * 2,
+        TENS => 4,
+        _ => many,
+    }
+}
+
+/// One part of each corner. `stride` is the bytes from one corner to the next, `at` the bytes before this part.
+pub fn Layout.corner(mut l: Layout, place: u32, buffer: u32, many: u32, kind: u32, stride: u32, at: u32) {
+    for x in [place, buffer, many, kind, stride, at] { l.parts.push(x) }
+}
+
+/// One part of each of the many things a mesh is drawn as.
+pub fn Layout.each(mut l: Layout, place: u32, buffer: u32, many: u32, kind: u32, stride: u32, at: u32) {
+    l.corner(place + 65536, buffer, many, kind, stride, at)
+}
+
+pub fn Layout.make(l: Layout, mesh: u32, faces: u32) needs { Card } { Card.mesh(mesh, l.parts, faces) }
+
+/// Three numbers between -1 and 1 in four bytes, as TENS reads them.
+pub fn tens(x: f32, y: f32, z: f32) -> u32 { ten(x) | ten(y) << 10 | ten(z) << 20 }
+
+fn ten(v: f32) -> u32 { std.f32.round(std.f32.clamp(v, -1.0, 1.0) * 511.0).to_i32().to_u32() & 1023 }
+
+/// Four numbers between 0 and 1 in four bytes, as U8_NORMAL reads them.
+pub fn bytes(x: f32, y: f32, z: f32, w: f32) -> u32 { byte(x) | byte(y) << 8 | byte(z) << 16 | byte(w) << 24 }
+
+fn byte(v: f32) -> u32 { std.f32.round(std.f32.clamp(v, 0.0, 1.0) * 255.0).to_u32() }
+
+/// Two numbers in four bytes, as F16 reads them.
+pub fn halves(x: f32, y: f32) -> u32 { half(x) | half(y) << 16 }
+
+/// A number in two bytes. Too small becomes 0, too big becomes the biggest there is.
+fn half(v: f32) -> u32 {
+    let b = v.to_bits()
+    let sign = b >> 16 & 32768
+    // Half of the last place that will be left, so that it is rounded and not cut.
+    let size = (b & std.i32.MAX.to_u32()) + 4096
+    if size < 947912704 { return sign }
+    if size >= 1199570944 { return sign | 31743 }
+    sign | size - 939524096 >> 13
+}

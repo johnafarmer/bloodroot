@@ -1,0 +1,124 @@
+// The pictures a frame is painted on, and the order it is painted in. What lies on them is known to this package alone.
+//
+//   SHADE   how far the sun gets
+//   ROUGH   the plant, every point painted by the medium it is in, several samples a point
+//   LOOK    its colors as they will be seen, times how solid it is; ABOUT what the finish must know of each point; DEEP how far away it is
+//   CELLS   pixel art alone: one point a square, first what lies in it, then the square as it is drawn, and over it the tufts of a meadow
+//   canvas  the finish: ink lines, squares, glow and the shade on the ground
+namespace medium
+
+// Programs.
+const PAINT: u32 = 100
+const CAST: u32 = 120
+const GATHER: u32 = 148
+const DRAW: u32 = 149
+const FINISH: u32 = 150
+const MEADOW: u32 = 151
+// Pictures.
+const LOOK: u32 = 100
+const ABOUT: u32 = 101
+const DEEP: u32 = 102
+const GRAIN: u32 = 103
+const SHADE: u32 = 104
+const FOUND: u32 = 105
+const FOUND_DEEP: u32 = 106
+const CELLS: u32 = 107
+// Targets.
+const ROUGH: u32 = 100
+const SHEET: u32 = 101
+const SHADED: u32 = 102
+const FINDING: u32 = 103
+const DRAWING: u32 = 104
+const NOTHING: u32 = 100
+
+const SHADE_WIDE: u32 = 2048
+const SAMPLES: u32 = 4
+/// So many squares stand in the height of a picture in pixel art, more or less: each is a whole number of points.
+const SQUARES: f32 = 168.0
+
+const LIVING: u32 = 0
+const STORYBOOK: u32 = 1
+pub const PIXEL: u32 = 2
+
+/// How many points of the canvas one square of pixel art takes each way. The card finds it in `screen_`.
+pub fn square(height: u32) -> u32 { std.num.max((height.to_f32() / SQUARES + 0.5).to_u32(), 2) }
+
+/// Makes every program: each shape of a body with the paint, and the passes that finish the picture.
+pub fn programs(mut book: shade.Book, shapes: [shade.Piece]) needs { stage.Card } {
+    for i in 0..shapes.len() {
+        stage.Card.program(PAINT + i.to_u32(), "paint", book.join(shapes[i]), book.join(surface(i.to_u32())))
+        stage.Card.program(CAST + i.to_u32(), "cast", book.join(shapes[i]), book.join(cast()))
+    }
+    stage.Card.program(GATHER, "gather", book.join(whole()), book.join(gather()))
+    stage.Card.program(DRAW, "draw", book.join(whole()), book.join(drawn()))
+    stage.Card.program(MEADOW, "tufts", book.join(whole()), book.join(tufts()))
+    stage.Card.program(FINISH, "finish", book.join(whole()), book.join(finish()))
+    stage.Layout.new().make(NOTHING, 0)
+    grain(GRAIN)
+    stage.Card.picture(SHADE, stage.DEPTH16, stage.SMOOTH + stage.COMPARE, SHADE_WIDE, SHADE_WIDE, 0, 1)
+    stage.Card.target(SHADED, [], [SHADE, 0, 0])
+}
+
+/// Called again whenever the canvas changes its size.
+pub fn size(width: u32, height: u32) needs { stage.Card } {
+    stage.Card.picture(LOOK, stage.RGBA8, stage.SMOOTH + stage.SIZES, width, height, 0, 0)
+    stage.Card.picture(ABOUT, stage.RGBA8, stage.SMOOTH + stage.SIZES, width, height, 0, 0)
+    stage.Card.picture(DEEP, stage.DEPTH, 0, width, height, 0, 1)
+    stage.Card.target(SHEET, [LOOK, 0, 0, ABOUT, 0, 0], [DEEP, 0, 0])
+    stage.Card.smooth(ROUGH, width, height, [stage.RGBA8, stage.RGBA8], 1, SAMPLES)
+    let side = square(height)
+    let wide = std.num.max(width / side, 1)
+    let high = std.num.max(height / side, 1)
+    stage.Card.picture(FOUND, stage.RGBA8, 0, wide, high, 0, 1)
+    stage.Card.picture(FOUND_DEEP, stage.R16F, 0, wide, high, 0, 1)
+    stage.Card.target(FINDING, [FOUND, 0, 0, FOUND_DEEP, 0, 0], [])
+    stage.Card.picture(CELLS, stage.RGBA8, 0, wide, high, 0, 1)
+    stage.Card.target(DRAWING, [CELLS, 0, 0], [])
+}
+
+/// Whether a medium is anywhere in this frame: where everything began, or behind one of the fronts.
+fn used(frame: [f32], which: u32) -> bool {
+    let p = body.places()
+    let hit = frame[p.mediums.to_u64()] == which.to_f32()
+    for i in 0..body.CHANGES { if frame[(p.front + i).to_u64()] > -1000.0 && frame[(p.mediums + 1 + i).to_u64()] == which.to_f32() { hit = true } }
+    hit
+}
+
+/// Whether nothing but pixel art is in this frame. Its meadow is made of tufts that `tufts` draws, and needs neither the blades nor their shade.
+fn tufted(b: body.Body, frame: [f32]) -> bool { b.subject == growth.FIELD && !used(frame, LIVING) && !used(frame, STORYBOOK) }
+
+/// `frame` holds the numbers of this moment, as `Body.moment` got them.
+pub fn paint(mut list: stage.List, b: body.Body, frame: [f32]) {
+    let nothing = [0.0f32, 0.0, 0.0, 0.0]
+    let squares = used(frame, PIXEL)
+    let bare = tufted(b, frame)
+    if !bare {
+        list.pass(SHADED, stage.DEEP)
+        b.draw(mut list, CAST, 1.0, false)
+    }
+    list.pass(ROUGH, stage.COLOR + stage.DEEP)
+    list.bind(5, GRAIN)
+    list.bind(6, SHADE)
+    b.draw(mut list, PAINT, 0.0, bare)
+    list.settle(ROUGH, SHEET, stage.COLOR + stage.DEEP)
+    list.shrink(LOOK)
+    list.shrink(ABOUT)
+    list.bind(0, LOOK)
+    list.bind(1, ABOUT)
+    list.bind(2, DEEP)
+    if squares {
+        list.pass(FINDING, stage.COLOR)
+        list.how(0)
+        list.draw(GATHER, NOTHING, 0, 3, 0, 0, nothing)
+        list.pass(DRAWING, stage.COLOR)
+        list.how(0)
+        list.bind(3, FOUND)
+        list.bind(4, FOUND_DEEP)
+        list.draw(DRAW, NOTHING, 0, 3, 0, 0, nothing)
+        if b.subject == growth.FIELD { list.draw(MEADOW, NOTHING, 0, 3, 0, 0, nothing) }
+    }
+    list.pass(0, stage.COLOR)
+    list.how(0)
+    list.bind(3, CELLS)
+    list.draw(FINISH, NOTHING, 0, 3, 0, 0, [if squares { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0])
+}

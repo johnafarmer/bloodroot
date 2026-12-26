@@ -1,0 +1,93 @@
+// The last look at a grown plant: how crowded every place is, and how much room all of it takes.
+namespace growth
+
+/// The middle of a leaf, and how much it can hide.
+@derive(Copy)
+struct Shade {
+    at: [f32; 3]
+    size: f32
+}
+
+/// How much sky is left over a place among all the leaves. A leaf counts by how large it looks from there, and more the higher it stands.
+fn sky(all: [Shade], at: [f32; 3]) -> f32 {
+    let shut: f32 = 0.0
+    for i in 0..all.len() {
+        let to = sub(all[i].at, at)
+        let far_ = dot(to, to)
+        // A leaf does not stand in its own light.
+        if far_ < 0.0004 || far_ > 0.5 { continue }
+        let up = 0.35 + (to[1] * 0.5 + to[2] * 0.42) / std.f32.sqrt(far_)
+        shut += std.num.max(up, 0.0) * all[i].size * all[i].size / (far_ + 0.01)
+    }
+    std.f32.exp(-shut * 0.16)
+}
+
+/// Whether a place hangs in the face of a flower, or in its petals.
+fn Plant.veils(p: Plant, at: [f32; 3]) -> bool {
+    for i in 0..p.organs.len() {
+        let f = p.organs[i]
+        // The first ring of petals speaks for the flower.
+        if f.kind != PETAL || f.form != 0.0 { continue }
+        let to = sub(at, p.at(f.axis, f.sap).at)
+        let front = dot(to, f.toward)
+        if front > -0.10 && front < 0.5 && length(flat(to, f.toward)) < f.size * 1.25 { return true }
+    }
+    false
+}
+
+/// No leaf hangs in the face of a flower.
+fn Plant.clear_faces(mut p: Plant) {
+    let kept = [o for o in p.organs if o.kind != LEAF && o.kind != STALK || !p.veils(along(add(p.at(o.axis, o.sap).at, o.off), o.toward, (if o.kind == LEAF { o.size } else { o.form }) * 0.45))]
+    p.organs = kept
+}
+
+fn Plant.settle(mut p: Plant) {
+    p.clear_faces()
+    let all: Vec<Shade> = []
+    for i in 0..p.organs.len() {
+        let o = p.organs[i]
+        let foot = add(p.at(o.axis, o.sap).at, o.off)
+        let tip = along(foot, o.toward, o.size)
+        let middle = blend(foot, tip, 0.45)
+        p.stretch(foot, 0.0)
+        p.stretch(tip, 0.0)
+        p.reach = std.num.max(p.reach, o.sap + length(o.off) + o.size)
+        if o.kind == LEAF { all.push(Shade { at: middle, size: o.size }) }
+    }
+    for i in 0..p.axes.len() { p.reach = std.num.max(p.reach, p.axes[i].end()) }
+    for i in 0..p.samples.len() {
+        let s = p.samples[i]
+        p.stretch(s.at, s.radius)
+        p.samples[i].open = sky(all, s.at) * s.open
+    }
+    for i in 0..p.organs.len() {
+        let o = p.organs[i]
+        let foot = add(p.at(o.axis, o.sap).at, o.off)
+        p.organs[i].open = o.open * (if o.kind == LEAF || o.kind == LEAFLET { sky(all, along(foot, o.toward, o.size * 0.45)) } else { std.f32.sqrt(sky(all, foot)) })
+    }
+    for a in p.hull.places { p.stretch(three(a), 0.03) }
+    // Each mesh is drawn on its own, so whatever shares one lies together.
+    let all_ = std.mem.take(mut p.organs)
+    for mesh in [THREADS, SHEETS, TUFTS] { for o in all_ { if o.mesh() == mesh { p.organs.push(o) } } }
+}
+
+// Which mesh an organ is drawn on.
+pub const THREADS: u32 = 0
+pub const SHEETS: u32 = 1
+pub const TUFTS: u32 = 2
+
+/// What is thin or small does with a coarse mesh.
+pub fn Organ.mesh(o: Organ) -> u32 {
+    match o.kind {
+        MOSS => TUFTS,
+        STALK | THREAD | HEART | LEAFLET | GRASS => THREADS,
+        _ => SHEETS,
+    }
+}
+
+fn Plant.stretch(mut p: Plant, at: [f32; 3], by: f32) {
+    for k in 0..3 {
+        p.low[k] = std.num.min(p.low[k], at[k] - by)
+        p.high[k] = std.num.max(p.high[k], at[k] + by)
+    }
+}

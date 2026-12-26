@@ -1,0 +1,29 @@
+namespace growth
+
+pub fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] { [a[0] + b[0], a[1] + b[1], a[2] + b[2]] }
+
+pub fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] { [a[0] - b[0], a[1] - b[1], a[2] - b[2]] }
+
+pub fn scale(a: [f32; 3], by: f32) -> [f32; 3] { [a[0] * by, a[1] * by, a[2] * by] }
+
+/// `a` and then `by` times `b`.
+@inline(never)
+pub fn along(a: [f32; 3], b: [f32; 3], by: f32) -> [f32; 3] { [a[0] + b[0] * by, a[1] + b[1] * by, a[2] + b[2] * by] }
+
+pub fn dot(a: [f32; 3], b: [f32; 3]) -> f32 { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+
+@inline(never)
+pub fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
+
+pub fn length(a: [f32; 3]) -> f32 { std.f32.sqrt(dot(a, a)) }
+
+@inline(never)
+pub fn unit(a: [f32; 3]) -> [f32; 3] { scale(a, 1.0 / std.num.max(length(a), 0.000001)) }
+
+pub fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+pub fn blend(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] { along(a, sub(b, a), t) }
+
+/// What is left of `v` once its part along the unit vector `n` is taken out.
+@inline(never)
+pub fn flat(v: [f32; 3], n: [f32; 3]) -> [f32; 3] { along(v, n, -dot(v, n)) }

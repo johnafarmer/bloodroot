@@ -1,0 +1,202 @@
+// Puts a plant on the card once, and draws it with whatever medium somebody hands over.
+namespace body
+
+/// How many programs draw a body. Each takes one vertex half from `shapes` and the half that paints from a medium.
+pub const SHAPES: u32 = 5
+
+const STEM: u32 = 0
+const ORGAN: u32 = 1
+const FIELD: u32 = 2
+const HULL: u32 = 3
+const MOSS: u32 = 4
+
+// Numbers of what lies on the card. Body has 1 to 99, medium from 100, view from 200.
+const CORNERS: u32 = 1
+const FACES: u32 = 2
+const ORGANS: u32 = 3
+const FRAME: u32 = 4
+const SHEET: u32 = 5
+const THREAD: u32 = 6
+const CELLS: u32 = 7
+const WHO_EYE: u32 = 9
+const WHO_SUN: u32 = 10
+const FEW: u32 = 11
+const SPINE: u32 = 1
+const AXES: u32 = 2
+const WAYS: u32 = 3
+const PLACES: u32 = 4
+const BLADES: u32 = 5
+const STEMS: u32 = 1
+const SHEETS: u32 = 2
+const NOTHING: u32 = 3
+const THREADS: u32 = 4
+const SKIN: u32 = 5
+const TUFTS: u32 = 6
+const MEADOWS_EYE: u32 = 7
+const MEADOWS_SUN: u32 = 8
+const FEWS: u32 = 9
+const LATTICE: u32 = 8
+
+pub fn shapes() -> Vec<shade.Piece> { [stem(), organ(), field(), hull(), moss()] }
+
+pub struct Body {
+    subject: u32
+    faces: u32
+    /// How many organs lie on each mesh, in the order of growth.THREADS, SHEETS and TUFTS.
+    organs: [u32; 3]
+    hull: u32
+    /// What a field needs to leave out what nobody sees: both lenses, the eye, the sun, the height of the picture and the moment of life.
+    lenses: [[f32; 16]; 2]
+    eye: [f32; 3]
+    /// How many points of the picture one unit takes a unit away, for the eye and for the shade.
+    fine: [f32; 2]
+    /// How closely nets follow what they are laid over. On a canvas that is small one way or the other, a little less will do.
+    care: f32
+    sun: [f32; 3]
+    high: f32
+    grown: f32
+    meadow: Meadow
+}
+
+fn f(v: f32) -> u32 { v.to_bits() }
+
+/// Fills a picture of four numbers a point, padded to whole rows.
+fn picture(id: u32, wide: u32, high: u32, mut data: Vec<u32>) needs { stage.Card } {
+    while data.len() < (wide * high * 4).to_u64() { data.push(0) }
+    stage.Card.picture(id, stage.RGBA32F, 0, wide, high, 0, 1)
+    stage.Card.texels(id, 0, 0, wide, high, data)
+}
+
+/// The triangles of a net of cells whose corners are counted row after row, from `first`.
+fn net(across: u32, long: u32, first: u32, mut faces: Vec<u32>) {
+    for k in 0..long {
+        for j in 0..across {
+            let c = first + k * (across + 1) + j
+            for v in [c, c + 1, c + across + 1, c + 1, c + across + 2, c + across + 1] { faces.push(v) }
+        }
+    }
+}
+
+pub fn Body.make(subject: u32, p: growth.Plant) -> Body needs { stage.Card } {
+    let spine: Vec<u32> = []
+    for i in 0..p.samples.len() {
+        let s = p.samples[i]
+        for v in [s.at[0], s.at[1], s.at[2], s.birth, s.side[0], s.side[1], s.side[2], s.radius, s.flex, s.swell, s.open, s.lean] { spine.push(f(v)) }
+    }
+    picture(SPINE, ROW, std.num.max((p.samples.len().to_u32() * 3 + ROW - 1) / ROW, 1), mut spine)
+    let many = std.num.max(p.axes.len().to_u32(), 1)
+    let axes: Vec<u32> = []
+    for i in 0..p.axes.len() {
+        let a = p.axes[i]
+        for v in [a.first.to_f32(), a.count.to_f32(), a.base, a.step] { axes.push(f(v)) }
+    }
+    for i in 0..p.axes.len() { for v in [p.axes[i].kind.to_f32(), p.axes[i].search, p.axes[i].coil, p.axes[i].curl] { axes.push(f(v)) } }
+    picture(AXES, many, 2, mut axes)
+    let corners: Vec<u32> = []
+    let faces: Vec<u32> = []
+    for i in 0..p.axes.len() {
+        let a = p.axes[i]
+        let from = corners.len().to_u32() / 3
+        for k in 0..a.count {
+            for j in 0..=AROUND { for v in [i.to_f32(), a.base + a.step * k.to_f32(), j.to_f32() / AROUND.to_f32()] { corners.push(f(v)) } }
+        }
+        net(AROUND, a.count - 1, from, mut faces)
+    }
+    let organs: Vec<u32> = []
+    for i in 0..p.organs.len() {
+        let o = p.organs[i]
+        for v in [
+            o.axis.to_f32(), o.sap, o.birth, o.span, o.toward[0], o.toward[1], o.toward[2], o.size, o.face[0], o.face[1], o.face[2], o.kind.to_f32(), o.off[0], o.off[1], o.off[2],
+            o.seed, o.form, o.open, 0.0, 0.0,
+        ] { organs.push(f(v)) }
+    }
+    if corners.len() > 0 {
+        stage.Card.words(CORNERS, stage.VERTICES, corners)
+        stage.Card.words(FACES, stage.FACES, faces)
+        let l = stage.Layout.new()
+        l.corner(0, CORNERS, 3, stage.F32, 12, 0)
+        l.make(STEMS, FACES)
+    }
+    if organs.len() > 0 {
+        stage.Card.words(ORGANS, stage.VERTICES, organs)
+        for m in [[SHEET, SHEETS, ACROSS, LONG], [THREAD, THREADS, FINE_ACROSS, FINE_LONG]] {
+            let cells: Vec<u32> = []
+            net(m[2], m[3], 0, mut cells)
+            stage.Card.words(m[0], stage.FACES, cells)
+            let l = stage.Layout.new()
+            for k: u32 in 0..5 { l.each(k, ORGANS, 4, stage.F32, 80, k * 16) }
+            l.make(m[1], m[0])
+            l.make(TUFTS, 0)
+        }
+    }
+    let hull = p.hull.across * p.hull.long * 6
+    if hull > 0 {
+        let cells: Vec<u32> = []
+        net(p.hull.across, p.hull.long, 0, mut cells)
+        stage.Card.words(CELLS, stage.FACES, cells)
+        stage.Layout.new().make(SKIN, CELLS)
+        let words: Vec<u32> = []
+        let wide = (p.hull.across + 1).to_u64()
+        for j in 0..p.hull.places.len() / wide {
+            for i in 0..wide { for v in p.hull.places[j * wide + i] { words.push(f(v)) } }
+            for i in 0..wide { for v in p.hull.skins[j * wide + i] { words.push(f(v)) } }
+        }
+        picture(PLACES, p.hull.across + 1, p.hull.long * 2 + 2, mut words)
+    }
+    let many_: [u32; 3] = [0, 0, 0]
+    for o in p.organs { many_[o.mesh().to_u64()] += 1 }
+    stage.Layout.new().make(NOTHING, 0)
+    stage.Card.room(FRAME, stage.BLOCK, places().words * 4)
+    let still: Vec<u32> = []
+    picture(WAYS, many, CHANGES, mut still)
+    let blank: [f32; 16] = [0.0; 16]
+    Body { subject, faces: faces.len().to_u32(), organs: many_, hull, lenses: [blank, blank], eye: [0.0, 0.0, 0.0], fine: [1.0, 1.0], care: 1.0, sun: [0.0, 1.0, 0.0], high: 1.0, grown: 0.0, meadow: if subject == growth.FIELD { Meadow.make() } else { Meadow.none() } }
+}
+
+/// Tells the card how far every axis lies from where each change was started.
+pub fn Body.ways(b: Body, all: [Vec<growth.Way>]) needs { stage.Card } {
+    if all.len() == 0 || b.subject == growth.FIELD { return }
+    let words: Vec<u32> = []
+    let many = all[0].len()
+    for i in 0..all.len() { for k in 0..many { for v in [all[i][k].enter, all[i][k].cost, 0.0, 0.0] { words.push(f(v)) } } }
+    picture(WAYS, many.to_u32(), CHANGES, mut words)
+}
+
+/// Hands the numbers of this moment to the card.
+pub fn Body.moment(mut b: Body, mut list: stage.List, frame: [f32]) {
+    let p = places()
+    for i: u32 in 0..16 {
+        b.lenses[0][i.to_u64()] = frame[(p.lens + i).to_u64()]
+        b.lenses[1][i.to_u64()] = frame[(p.sun_lens + i).to_u64()]
+    }
+    for i: u32 in 0..3 {
+        b.eye[i.to_u64()] = frame[(p.eye + i).to_u64()]
+        b.sun[i.to_u64()] = frame[(p.sun + i).to_u64()]
+    }
+    b.high = frame[(p.screen + 1).to_u64()]
+    let fine = b.high / (2.0 * frame[(p.eye + 3).to_u64()])
+    b.fine = [fine, fine * SHADE_CARE]
+    b.care = growth.mix(0.85, 1.0, std.f32.smoothstep(800.0, 1200.0, std.num.min(frame[p.screen.to_u64()], b.high)))
+    b.grown = frame[p.time.to_u64()]
+    list.fill(FRAME, 0, frame)
+    list.tie(0, FRAME)
+}
+
+/// Draws all of it. `programs` is the first of SHAPES programs in a row, `lens` 0 for the eye and 1 for the sun. `bare` leaves out what grows in a field around the first plant.
+pub fn Body.draw(b: Body, mut list: stage.List, programs: u32, lens: f32, bare: bool) {
+    let push = [lens, 0.0, 0.0, 0.0]
+    list.bind(0, SPINE)
+    list.bind(1, AXES)
+    list.bind(2, WAYS)
+    list.how(stage.TEST + stage.WRITE)
+    if b.faces > 0 { list.draw(programs + STEM, STEMS, 0, b.faces, 0, 0, push) }
+    let (threads, sheets, tufts) = (b.organs[0], b.organs[1], b.organs[2])
+    if threads > 0 { list.draw(programs + ORGAN, THREADS, 0, FINE_ACROSS * FINE_LONG * 6, 0, threads, [lens, FINE_ACROSS.to_f32(), FINE_LONG.to_f32(), 0.0]) }
+    if sheets > 0 { list.draw(programs + ORGAN, SHEETS, 0, ACROSS * LONG * 6, threads, sheets, [lens, ACROSS.to_f32(), LONG.to_f32(), 0.0]) }
+    if tufts > 0 { list.draw(programs + MOSS, TUFTS, 0, TUFT, threads + sheets, tufts, push) }
+    if b.hull > 0 {
+        list.bind(3, PLACES)
+        list.draw(programs + HULL, SKIN, 0, b.hull, 0, 0, push)
+    }
+    if b.subject == growth.FIELD { b.meadow(mut list, programs + FIELD, lens, bare) }
+}

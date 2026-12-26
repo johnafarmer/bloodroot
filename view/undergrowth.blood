@@ -1,0 +1,165 @@
+// What stands on the ground of an air: blades of grass where it is living, strokes of a thin pen in a storybook, tufts of a few squares in pixel art, and at night the
+// fireflies. Each has a place of its own in the world and keeps it.
+namespace view
+
+/// What a draw makes, and how many of them there are.
+const GRASS: u32 = 0
+const STROKES: u32 = 1
+const MARKS: u32 = 2
+const FLIES: u32 = 3
+const MANY: [u32; 4] = [8000, 378, 760, 16]
+/// The last of the strokes stand round the foot of a plant, where its soil runs out into the ground.
+const ROUND_FOOT: u32 = 42
+/// So many corners has each: a blade is two squares and a tip, everything else one square.
+const EACH: [u32; 4] = [15, 6, 6, 6]
+
+// Notes on its text, which travels to the card without them:
+// - `strewn`: Place number `i`, from `near_` to `far_` from the plant, so that near and far look equally full.
+// - `put`: A corner that is so far right and up in the picture from a place, in units of the world.
+// - A blade shows its broad side to the eye, bends over by its own weight, and gives way to the wind. It is short where the soil is bare, and where the ground ends it
+//   sinks into the moss.
+// - Strokes of a pen stand on the rolls of the storybook, near the upper edge of each, and go with them.
+// - Tufts of pixel art stand on whole squares.
+// - Fireflies drift, each on its own small round, and glow up and down slowly.
+fn undergrowth() -> shade.Piece {
+    shade.piece("undergrowth", [lights(), squares(), rolls()], shade.Glsl"""
+        out vec2 v_at;
+        out vec4 v_color;
+        flat out vec4 v_who;
+        vec2 strewn(float i, float near_, float far_, float even) {
+          float r = near_ + (far_ - near_) * pow(dice(vec2(i, 1.0)), even), a = i * 2.399963 + 1.5 * dice(vec2(i, 2.0));
+          return r * vec2(cos(a), sin(a));
+        }
+        void put(vec3 at, vec2 more) {
+          vec3 s = seen_(at);
+          vec2 p = s.xy + more / (max(s.z, 1e-3) * push[1].w);
+          gl_Position = s.z < 0.1 ? vec4(0.0, 0.0, 2.0, 1.0) : vec4(p.x * push[0].y / push[0].x * s.z, p.y * s.z, s.z * 1.001669 - 0.100083, s.z);
+        }
+        void main() {
+          int kind = int(push[8].y), medium = int(push[8].z), v = gl_VertexID;
+          float i = float(gl_InstanceID), n = push[3].z, a = dice(vec2(i, 3.0)), b = dice(vec2(i, 4.0)), e = dice(vec2(i, 5.0)), wide = push[8].x;
+          vec2 uv = vec2(v == 1 || v == 2 || v == 4 ? 1.0 : -1.0, v == 2 || v == 4 || v == 5 ? 1.0 : 0.0);
+          gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+          v_at = uv; v_color = vec4(0.0); v_who = vec4(a, b, e, 0.0);
+          if (kind == int($GRASS)) {
+            int row = v == 14 ? 3 : v / 6 + ((v % 6 == 2 || v % 6 == 4 || v % 6 == 5) ? 1 : 0);
+            if (v > 11 && v < 14) row = 2;
+            float side_ = v == 14 ? 0.0 : v > 11 ? (v == 12 ? -1.0 : 1.0) : (v % 6 == 1 || v % 6 == 2 || v % 6 == 4) ? 1.0 : -1.0, t = float(row) / 3.0;
+            vec2 w = strewn(floor(i / 5.0), wide * 0.75, 4.8, 0.85);
+            w += (vec2(a, b) - 0.5) * 0.16;
+            float r = length(w), bare = earthy(w), ends = smoothstep(4.8, 1.6, r + 1.6 * (soft(w * 1.3) - 0.5)), patch_ = cloudy(w * 1.9 + 14.0);
+            float size = mix(0.055, 0.175, e * e) * (0.55 + 0.9 * patch_) * ends * mix(1.0, 0.35, bare);
+            if (r < wide * 0.86 || (bare > 0.5 && a > 0.25) || size < 0.012) return;
+            vec2 c = unworld(w);
+            float turn = b * 6.283, t_ = push[0].z, q = dot(w, vec2(0.90, 0.44));
+            float blow = push[2].w * (0.10 + 0.30 * soft(vec2(q * 0.9 - t_ * 0.8, w.y * 0.4)) + 0.05 * sin(t_ * 2.1 + a * 6.28));
+            vec2 lean = vec2(cos(turn), sin(turn)) * (0.15 + 0.55 * a) + unworld(vec2(0.90, 0.44)) * blow * 3.0;
+            float high = size / (1.0 + 0.35 * dot(lean, lean));
+            vec3 at = vec3(c.x + lean.x * t * t * size, -0.035 + high * t * (1.15 - 0.15 * t), c.y + lean.y * t * t * size);
+            put(at, vec2(side_ * (0.0042 + 0.0040 * b) * (1.0 - 0.45 * t), 0.0));
+            vec3 flesh = mix(vec3(0.060, 0.150, 0.028), vec3(0.150, 0.250, 0.036), 0.55 * patch_ + 0.45 * a), light = falls(w, shadow(w));
+            v_color = vec4(film(flesh * light * mix(0.62, 1.70, t) + vec3(0.10, 0.16, 0.02) * light * t * t * 0.5), 1.0);
+          } else if (kind == int($STROKES)) {
+            if (gl_InstanceID >= int(${MANY[1] - ROUND_FOOT})) {
+              if (push[3].w > 0.5) return;
+              float turn = 2.399963 * i + a, size = mix(0.055, 0.125, e * e) * mix(0.9, 1.3, smoothstep(0.4, 1.0, wide));
+              vec2 c = unworld(wide * mix(0.86, 1.30, b) * vec2(cos(turn), sin(turn)));
+              v_at = vec2(uv.x * 0.75, uv.y * 1.05);
+              put(vec3(c.x, -0.045, c.y), v_at * size);
+              v_who.w = size / (max(seen_(vec3(c.x, -0.045, c.y)).z, 0.1) * push[1].w) * push[0].y * 0.5;
+              v_color = mix(vec4(0.20, 0.37, 0.27, 0.74), vec4(0.36, 0.58, 0.45, 0.62), n);
+              return;
+            }
+            int k = gl_InstanceID % ROLLS;
+            float far_ = roll(k), size = broad_(k), long_ = 2.0 * (5.0 + max(far_, -3.0)) + 1.0;
+            float s = floor(i / float(ROLLS)) + 0.9 * a, x = mod(s * long_ / 48.0 + far_ * push[2].x + 0.5 * long_, long_) - 0.5 * long_;
+            s = along_(k, x);
+            if (soft(vec2(s / size * 1.9, float(k) * 5.0 + 40.0)) < 0.40 || far_ - push[1].z < 0.4) return;
+            vec3 at = vec3(x, crest(k, s) - size * (0.035 + 0.26 * b * b), far_), d = at - push[1].xyz;
+            // The next roll hides what stands behind it, and nothing stands on the soil.
+            float open_ = 1.0, t = (roll(min(k + 1, ROLLS - 1)) - push[1].z) / d.z;
+            if (k + 1 < ROLLS && t > 0.02) open_ = smoothstep(0.0, 0.03, (push[1].y + d.y * t - crest(k + 1, along_(k + 1, push[1].x + d.x * t))) / broad_(k + 1));
+            if (d.y < 0.0) open_ *= smoothstep(wide * 1.25, wide * 1.45, length(push[1].xz + d.xz * (push[1].y + 0.03) / -d.y));
+            size *= mix(0.6, 1.0, e) * min(0.060 + 0.034 * float(k), 0.17);
+            put(at, vec2(uv.x * 0.75, uv.y * 1.05) * size);
+            v_at = vec2(uv.x * 0.75, uv.y * 1.05);
+            v_who.w = size / (max(seen_(at).z, 0.1) * push[1].w) * push[0].y * 0.5;
+            v_color = mix(vec4(0.20, 0.37, 0.27, 0.74), vec4(0.36, 0.58, 0.45, 0.62), n) * vec4(1.0, 1.0, 1.0, open_);
+          } else if (kind == int($MARKS)) {
+            vec2 w = strewn(i, wide * 1.35, 8.0, 0.75), c = unworld(w);
+            vec3 s = seen_(vec3(c.x, -0.03, c.y));
+            if (cloudy(w * 0.9 + 6.0) < 0.36) return;
+            vec2 at = (s.xy * push[0].y + push[0].xy) * 0.5, base = floor(at / side());
+            float tall = min(floor(mix(0.07, 0.17, e) / (max(s.z, 0.1) * push[1].w) * push[0].y * 0.5 / side() + 0.35), 9.0);
+            vec2 corner = (base + vec2(uv.x > 0.0 ? tall + 1.0 : -tall, uv.y > 0.0 ? tall : 0.0)) * side(), p = (corner * 2.0 - push[0].xy) / push[0].xy;
+            if (s.z < 0.3 || tall < 3.0) return;
+            gl_Position = vec4(p, 1.001669 - 0.100083 / s.z, 1.0);
+            v_at = base;
+            v_color = vec4(-(s.y - push[0].w), length(w), shadow(w), 1.0);
+            v_who.w = tall;
+          } else {
+            if (n <= 0.0 || push[3].w > 0.5 && i > 12.0) return;
+            float t_ = medium == 1 ? 0.0 : push[0].z, turn = i * 2.4 + 0.6 * a, r = mix(0.75, 3.4, b);
+            vec3 at = vec3(cos(turn) * r, mix(0.12, 1.25, e * e) + 0.10 * sin(t_ * 0.31 + a * 9.0), sin(turn) * r);
+            at.xz += 0.22 * vec2(sin(t_ * 0.23 + b * 9.0), cos(t_ * 0.19 + e * 9.0));
+            vec2 c = unworld(at.xz);
+            float glow = medium == 1 ? 1.0 : 0.62 + 0.38 * sin(t_ * (0.5 + 0.4 * a) + b * 6.28);
+            vec3 s = seen_(vec3(c.x, at.y, c.y));
+            if (medium == 2) {
+              vec2 q = floor((s.xy * push[0].y + push[0].xy) * 0.5 / side());
+              if (s.z > 0.3) gl_Position = vec4(((q + vec2(uv.x > 0.0 ? 1.0 : 0.0, uv.y)) * side() * 2.0 - push[0].xy) / push[0].xy, 1.001669 - 0.100083 / s.z, 1.0);
+            } else put(vec3(c.x, at.y, c.y), (uv * vec2(1.0, 2.0) - vec2(0.0, 1.0)) * (medium == 1 ? 0.034 : 0.085));
+            v_at = uv * vec2(1.0, 2.0) - vec2(0.0, 1.0);
+            v_color = vec4(0.86, 0.98, 0.42, 1.0) * n * glow;
+          }
+        }
+        """)
+}
+
+/// What stands on the ground shows only where its own medium is on top.
+fn undergrown() -> shade.Piece {
+    shade.piece("undergrown", [world(), fronts(), tiles(), medium.dusk()], shade.Glsl"""
+        in vec2 v_at;
+        in vec4 v_color;
+        flat in vec4 v_who;
+        out vec4 color;
+        void main() {
+          int kind = int(push[8].y), medium = int(push[8].z), top = int(push[4].w);
+          vec2 p = (gl_FragCoord.xy * 2.0 - push[0].xy) / push[0].y;
+          float d;
+          for (int i = 0; i < 3; ++i) if (covers(i, gl_FragCoord.xy, p, d) > 0.5) top = int(push[5][i]);
+          if (top != medium) discard;
+          if (kind == int($GRASS)) { color = v_color; return; }
+          if (kind == int($STROKES)) {
+            float a = 0.0;
+            for (int i = -2; i <= 2; ++i) {
+              float k = float(i), h = 1.0 - 0.13 * k * k + 0.22 * (dice(vec2(k + 9.0, v_who.x * 90.0)) - 0.5), t = v_at.y / h;
+              if (t < 0.0 || t > 1.0) continue;
+              float away = abs(v_at.x - k * h * (0.075 + 0.24 * t * t)) * v_who.w, thick = 0.019 * v_who.w * (1.0 - t) + 0.35;
+              a = max(a, smoothstep(thick + 0.8, thick - 0.4, away) * min(v_who.w * 0.07, 1.0));
+            }
+            color = vec4(v_color.rgb, 1.0) * v_color.a * a;
+            return;
+          }
+          if (kind == int($MARKS)) {
+            vec2 at = floor(gl_FragCoord.xy / side()) - v_at;
+            float tall = v_who.w;
+            int c = -1;
+            for (int b = 0; b < 3; ++b) {
+              float u = float(b) - 1.0, high = max(tall * (1.0 - 0.30 * abs(u) - 0.35 * dice(vec2(u + 4.0, v_who.x * 97.0))), 1.0), t = (at.y + 0.5) / high;
+              if (t < 1.0 && at.x == floor(u * (0.6 + (0.25 * tall) * t * t) + 0.5 + (v_who.y - 0.5) * t * t * tall * 0.3)) c = t > 0.55 || tall < 2.0 ? 1 : 0;
+            }
+            if (c < 0) discard;
+            bool dark = v_who.z < push[3].z;
+            int k = int(clamp(ramp(v_color.x, v_color.y, 0.5, dark) + (v_color.z > 0.35 ? 2.0 : 0.0), 0.0, 5.0));
+            k = clamp(k + (c == 1 ? -1 : 1), 0, 5);
+            color = vec4(dark ? MOOR[k] : MEADOW[k], 1.0);
+            return;
+          }
+          float r = length(v_at);
+          if (medium == 2) color = vec4(v_color.a > 0.45 ? vec3(0.941, 0.957, 0.588) : vec3(0.443, 0.706, 0.259), 1.0) * step(0.2, push[3].z);
+          else if (medium == 1) color = vec4(vec3(0.98, 0.93, 0.62), 1.0) * push[3].z * (smoothstep(0.30, 0.18, r) + 0.28 * exp(-r * r * 6.0) * smoothstep(1.0, 0.7, r));
+          else color = vec4(v_color.rgb * (exp(-r * r * 60.0) + 0.16 * exp(-r * r * 7.0) * smoothstep(1.0, 0.6, r)) * dusk(gl_FragCoord.xy / push[0].xy, push[3].z * push[3].w), 0.0);
+        }
+        """)
+}

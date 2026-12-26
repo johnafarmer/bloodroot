@@ -1,0 +1,112 @@
+// The grass of a meadow in pixel art. Thousands of thin blades give no clean squares, so none of them is drawn there: every patch of ground may carry one tuft,
+// drawn as somebody would draw it, square by square, always the same one in the same place.
+namespace medium
+
+// Notes on its text, which travels to the card without them:
+// - `seen`: The place on the ground that shows in a square, and how far off it is, below 0 for the sky. Under the picture it goes on along the line of sight.
+// - `rank`: Close by the tufts stand thick, farther off they are fewer and only marks, and the far hills have none.
+// - `fan`: Which color a square of a tuft has, or -1. `d` counts squares from its foot. Its tips are light, its root is dark, and one side lies in shade.
+// - `bloom`: The same for a flower or a head of seeds, from its own middle.
+// - `main` looks at the ground below a square, as far down as a tuft may stand and still reach it. The nearest one is in front.
+fn tufts() -> shade.Piece {
+    shade.piece("tufts", [body.frame(), body.ground(), grid(), palette()], shade.Glsl"""
+        uniform sampler2D t2_deep;
+        uniform sampler2D t3_found;
+        out vec4 color;
+        mat4 back;
+
+        vec4 seen(vec2 square) {
+          vec2 point = (square + 0.5) * cell() + margin(), in_ = clamp(point, vec2(0.0), screen_.xy - 1.0);
+          float z = texelFetch(t2_deep, ivec2(in_), 0).x;
+          if (z >= 1.0) return vec4(0.0, 0.0, 0.0, -1.0);
+          vec4 h = back * vec4(vec3(in_ / screen_.xy, z) * 2.0 - 1.0, 1.0);
+          vec3 at = h.xyz / h.w;
+          if (point.y < 0.0) {
+            h = back * vec4(point / screen_.xy * 2.0 - 1.0, 0.9, 1.0);
+            vec3 way = h.xyz / h.w - eye.xyz;
+            at = eye.xyz + way * max((at.y - eye.y) / min(way.y, -1e-4), 0.0);
+          }
+          return vec4(at, (eye_lens * vec4(at, 1.0)).w);
+        }
+
+        int rank(float away) { return away < 4.6 ? 0 : away < 9.5 ? 1 : away < 19.0 ? 2 : 3; }
+
+        int fan(vec2 d, float tall, float own, float lean) {
+          int many = tall < 11.0 ? 3 : 5, c = -1;
+          for (int b = 0; b < many; ++b) {
+            float u = float(b) / float(many - 1) * 2.0 - 1.0, r = dice(vec2(b, own * 97.0)), high = tall * (1.0 - 0.34 * abs(u) - 0.30 * r), y = d.y / max(high, 1.0);
+            if (y > 1.0) continue;
+            float x = u * tall * 0.13 + (u * tall * (0.16 + 0.16 * r) + lean) * y * y, wide = tall < 7.0 ? 0.5 : mix(0.6 + 0.07 * tall, 0.5, y * y);
+            if (d.y < 2.0 && tall > 6.0) wide -= 2.0 - d.y;
+            if (abs(d.x - floor(x + 0.5)) > wide) continue;
+            int s = y > 0.72 ? 5 : y > 0.40 ? 4 : y > 0.14 ? 3 : 2;
+            if (u > 0.25 && s > 2) --s;
+            c = max(c, s);
+          }
+          return c;
+        }
+
+        int bloom(ivec2 d, bool large, int light) {
+          if (large) {
+            if (d == ivec2(0)) return light == GOLD + 3 ? GOLD + 1 : GOLD + 2;
+            if (abs(d.x) > 1 || abs(d.y) > 1 || d == ivec2(1, -1) || d == ivec2(1, 1)) return -1;
+            return d.x > 0 || d.y < 0 ? light - 1 : light;
+          }
+          if (d.x < 0 || d.x > 1 || d.y < 0 || d.y > 1) return -1;
+          return d == ivec2(1, 0) ? light - 1 : light;
+        }
+
+        void main() {
+          back = inverse(eye_lens);
+          vec2 p = floor(gl_FragCoord.xy);
+          vec4 here = seen(p);
+          float scale = screen_.y / (2.0 * eye.w * cell()), mine = here.w < 0.0 ? 1000.0 : here.w, reach = here.w < 0.0 ? 9.0 : clamp(0.62 * scale / here.w, 4.0, 46.0), best = 1000.0;
+          float beat = floor(time.y * 8.0) * 0.125, across = clamp((eye_lens * vec4(wind.x, 0.0, wind.y, 0.0)).x * eye.w * screen_.x / screen_.y, -1.0, 1.0);
+          int c = -1;
+          for (int j = 0; j < 12; ++j) {
+            vec4 g = seen(p - vec2(0.0, floor(reach * float(j) / 11.0)));
+            if (g.w < 0.0) continue;
+            int much = rank(g.w);
+            if (much > 2) continue;
+            float apart = much == 0 ? 0.30 : much == 1 ? 0.55 : 1.25, there = much == 0 ? 0.88 : much == 1 ? 0.62 : 0.45;
+            for (int n = 0; n < 9; ++n) {
+              vec2 id = floor(g.xz / apart) + vec2(n % 3 - 1, n / 3 - 1), key = id + float(much) * 31.0 + 400.0;
+              float a = dice(key), b = dice(key + 57.3), e = dice(key.yx + 11.7);
+              if (a > there) continue;
+              vec2 foot = (id + 0.12 + 0.76 * vec2(b, e)) * apart;
+              float grown = smoothstep(-0.03, 0.17, time.x - comes(foot) - 0.05 * e);
+              if (grown < 0.08 || length(foot) < 0.24) continue;
+              vec4 q = eye_lens * vec4(foot.x, ground_high(foot), foot.y, 1.0);
+              if (q.w < 0.3 || q.w >= best || q.w > mine + 0.12 || rank(q.w) != much) continue;
+              vec2 base = cell_of((q.xy / q.w * 0.5 + 0.5) * screen_.xy), d = p - base;
+              float tall = max(floor((much == 0 ? 0.20 : 0.24) * (0.7 + 0.75 * hills(foot * 0.9 + 60.0) + 0.3 * b) * grown * scale / q.w + 0.5), 2.0);
+              if (d.y < 0.0 || d.y > tall * 1.5 + 2.0 || abs(d.x) > tall + 3.0) continue;
+              vec4 on = texelFetch(t3_found, ivec2(clamp(base, vec2(0.0), vec2(textureSize(t3_found, 0) - 1))), 0);
+              if (on.y < 0.3) continue;
+              vec2 off = foot - touch.xz;
+              float lean = tall * (across * wind.z * (0.55 + 0.65 * sin(beat * 1.9 - dot(foot, wind.xy) * 1.3)) + sign(d.x + 0.5) * 0.5 * touch.w * exp(-dot(off, off) * 9.0));
+              int s = fan(d, tall, b, lean);
+              float drift = hills(foot * 0.42 + 9.0);
+              if (grown > 0.75 && drift > 0.50 && e < (much == 0 ? 0.42 : 0.55)) {
+                float up = floor(tall * 1.15) + 1.0, sort_ = hills(foot * 0.30 + 40.0);
+                vec2 top = vec2(floor(lean + (b - 0.5) * tall * 0.6 + 0.5), up);
+                int f = bloom(ivec2(d - top), tall > 6.0, sort_ < 0.42 ? PETALS + 3 : sort_ < 0.60 ? GOLD - 1 : GOLD + 3);
+                if (f >= 0) s = f;
+                else if (s < 0 && d.y < up && d.x == floor(top.x * d.y * d.y / (up * up) + 0.5)) s = 3;
+              } else if (grown > 0.85 && e > 0.80 && much < 2) {
+                float up = floor(tall * 1.4), y = d.y / up, x = floor((lean * 1.2 + (b - 0.5) * tall * 0.8) * y * y + 0.5), head = max(floor(tall * 0.35), 3.0);
+                if (y <= 1.0 && d.y > up - head && (d.x == x || (d.x == x + 1.0 && mod(d.y, 2.0) < 1.0))) s = d.x == x ? WOODY + 5 : WOODY + 4;
+                else if (s < 0 && y <= 1.0 && d.x == x) s = 4;
+              }
+              if (s < 0) continue;
+              int under = int(on.x * 255.0 + 0.5);
+              if (s < WOODY && hills(foot * 0.24 + 70.0) < 0.38) s = max(s - 1, 2);
+              best = q.w;
+              c = under >= NEW && under < AIR ? NEW + clamp(int(3.0 * d.y / tall), 0, 2) : s;
+            }
+          }
+          if (c < 0) discard;
+          color = vec4(COLORS[c], 1.0);
+        }
+        """)
+}

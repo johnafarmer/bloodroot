@@ -1,0 +1,57 @@
+namespace shade
+
+fn says(v: f32) -> str {
+    let s = ""
+    number(v, mut s)
+    s
+}
+
+test "numbers look like floats and lose nothing" {
+    assert says(0.0) == "0.0"
+    assert says(1.0) == "1.0"
+    assert says(-2.5) == "-2.5"
+    assert says(0.62) == "6.2e-1"
+    assert says(1000.0) == "1.0e3"
+    let v: f32 = 0.000012345
+    for _ in 0..200 {
+        let back = std.num.parse_f64(says(v)) catch { std.Malformed { .. } => 0.0 }
+        assert back.to_f32() == v
+        v *= -1.37
+    }
+}
+
+test "holes take numbers, lists and text" {
+    let up: [f32; 3] = [0.0, 1.0, 0.5]
+    let n: u32 = 7
+    let call = "air"
+    let s = Glsl"""
+        vec3 a = $up;
+        uint n = $n; $call(a);
+        """
+    assert s == "vec3 a = vec3(0.0, 1.0, 5.0e-1);\nuint n = 7u; air(a);"
+}
+
+test "a piece goes in once, after what it needs" {
+    let book = Book.new()
+    let last = piece("ground", [piece("light", [piece("noise", [], "N")], "L"), piece("noise", [], "N")], "G")
+    let text = book.join(last)
+    assert text.ends_with("#line 1 2\nN\n#line 1 1\nL\n#line 1 0\nG\n")
+    assert book.names == ["ground", "light", "noise"]
+}
+
+test "a gap is filled by what the book was told, for every program after" {
+    let book = Book.new()
+    book.fill(piece("day", [piece("noise", [], "N")], "D"))
+    let text = book.join(piece("ground", [gap("day")], "G"))
+    assert text.ends_with("#line 1 2\nN\n#line 1 1\nD\n#line 1 0\nG\n")
+    assert book.join(piece("rock", [gap("day")], "R")).ends_with("D\n#line 1 3\nR\n")
+}
+
+test "a block gives the text and the places" {
+    let b = Block.new("B0_frame")
+    assert b.turn("view") == 0
+    assert b.four("sun") == 16
+    assert b.fours("lamps", 3) == 20
+    assert b.words == 32
+    assert b.piece().text == "layout(std140) uniform B0_frame {\n  mat4 view;\n  vec4 sun;\n  vec4 lamps[3];\n};"
+}

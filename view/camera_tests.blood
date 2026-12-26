@@ -1,0 +1,63 @@
+namespace view
+
+fn whole() -> Room { Room { x: 0.0, y: 0.0, wide: 1.0, high: 1.0 } }
+
+fn clip(lens: [f32; 16], place: [f32; 3]) -> [f32; 4] {
+    let point: [f32; 4] = [0.0; 4]
+    for i in 0..4 { point[i] = lens[i] * place[0] + lens[i + 4] * place[1] + lens[i + 8] * place[2] + lens[i + 12] }
+    point
+}
+
+test "the whole plant fits wide, square and tall pictures, soil and all" {
+    for subject in [growth.VINE, growth.STUMP] {
+        let plant = growth.grow(subject, 7)
+        let views = Views.of(plant)
+        for shape in [1.7778f32, 1.1667, 1.0, 0.5625, 0.46] {
+            let lens = views.camera(1.0, 0.0, 0.08, shape, whole()).lens()
+            let (lo, hi) = (plant.low, plant.high)
+            for x in [lo[0], hi[0]] {
+                for y in [lo[1], hi[1]] {
+                    for z in [lo[2], hi[2]] {
+                        let point = clip(lens, [x, y, z])
+                        assert point[3] > 0.0
+                        for i in 0..3 { assert std.f32.abs(point[i]) <= point[3] }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "the soil and the stump stay in the room at every moment, however they are turned" {
+    let room = Room { x: 0.0, y: 0.2, wide: 0.9, high: 0.7 }
+    for subject in [growth.VINE, growth.STUMP] {
+        let plant = growth.grow(subject, 1)
+        let views = Views.of(plant)
+        for i in 0..6 {
+            let c = views.camera(i.to_f32() * 0.2, i.to_f32(), 0.08, 1.0, room)
+            for h in plant.hull.places {
+                let p = c.seen([h[0], h[1], h[2]])
+                assert std.f32.abs(p[0]) <= 0.93 && std.f32.abs(p[1] - 0.2) <= 0.73
+            }
+        }
+    }
+}
+
+test "picking skips a sample until it is born" {
+    let plant = growth.Plant.new()
+    plant.low = [-0.5, 0.0, -0.5]
+    plant.high = [0.5, 1.0, 0.5]
+    let c = growth.Chance.of(0)
+    let axis = plant.shoot(mut c, growth.Shoot { many: 2, from: 0.1, until: 0.9, ..growth.SHOOT })
+    let last = plant.axes[axis.to_u64()].end()
+    let tip = plant.at(axis, last)
+    let camera = Views.of(plant).camera(1.0, 0.0, 0.08, 1.0, whole())
+    let target = clip(camera.lens(), tip.at)
+    let (x, y) = (target[0] / target[3], target[1] / target[3])
+    let early = pick(plant, camera, x, y, tip.birth - 0.001)
+    assert early.axis == axis && early.sap == 0.0
+    assert early.at == plant.samples[0].at
+    let late = pick(plant, camera, x, y, tip.birth)
+    assert late.axis == axis && late.sap == last
+    assert late.at == tip.at
+}

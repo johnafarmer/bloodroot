@@ -1,0 +1,115 @@
+# The shape every part builds on
+
+Six packages, each needing only the ones above it.
+
+| Package | Holds |
+| --- | --- |
+| `shade` | Programs for the graphics card, put together from named pieces of text. |
+| `stage` | What Blood can ask of the graphics card. `web/stage.js` carries it out in WebGL2. |
+| `growth` | Plants as plain data. It knows no graphics, so a film or a tool can use it alone. |
+| `body` | Vertex programs that turn that data and one moment into surfaces, and the forces that move them. |
+| `medium` | What a surface is painted with, and the pass that finishes the picture. |
+| `view` | One plant on one canvas: camera, changes of medium, touch, and the doors a page calls. |
+
+`web/` connects the doors to a canvas and to a page, and `tools/` draws, photographs and measures them.
+
+## A grown plant
+
+`growth.grow(subject, seed)` answers a `Plant`, computed once and never stepped.
+
+- **Axes** are stems, tendrils, roots and trunks: runs of samples at even steps along the sap line. A parent comes before its children. A child's first sample sits at `joint` on its parent, with the parent's place, flex and sap distance there; on a trunk it stands on the bark at that height.
+- **Samples** carry place, birth, a side vector, full radius, flex, swell (how long thickening takes), openness to the sky, and `lean`, the way its tip leaned while it searched.
+- **How an axis moves while it is young** is said by three numbers of the axis. `search` is how far its tip strays before the wood sets. `coil` is how wide a tendril's coils get once its end has touched something. `curl` makes it a frond, which is there rolled up from the birth of its first sample and unrolls as the births of the others pass.
+- **Organs** are leaves, petals, buds, moss and the like. Each hangs from an axis at a sap distance and has its own birth, span, size and directions. A `STALK` is painted as a stem, a `LEAFLET` as a leaf, dry `LITTER` as the ground and the `GRASS` at the edge of the soil as a blade, so no medium ever meets those four kinds.
+- **The hull** is the skin of the ground a plant stands in, and of the stump if it has one: a net of places that belongs to the first axis of its plant, too rough for a tube. Each place also knows when moss reaches it, how deep the moss gets and how open it lies. Where moss has come, the hull says `MOSS` for its kind, and `GROUND` on bare soil. Its soil crumbles away at the edge, and `Plant.verge` stands grass along it, so a plant has a neat foot on any page.
+- **Time** is the plant's life from 0 to 1. A birth of `ALWAYS` was there before the story. Birth never falls along an axis.
+- **Sap distance** is the length along the plant from the root, in units of the world. One unit is about half the height of the vine. Up is +y. Inside an organ it goes on from the foot by the organ's own length.
+
+The field has no plant in memory: a blade is built from its number. Blades, soil, crumbs, runners, seeds and flowers are all drawn by the one field program.
+
+What of it is drawn, and how finely, follows from the picture:
+
+- **`body/patch.blood`** works out once, when a field is made, which numbers have something standing there, and sorts them into small patches and by length. `body/luck.blood` says in Blood what `blade` and `chances` say to the card. Where one of them changes, the other has to follow, or blades go missing.
+- **`body/meadow.blood`** leaves out the patches nobody sees and picks a net for the rest by how many points long and wide a thing is on the canvas. Shade is drawn only where it falls into the picture. Neighbouring or not, all that need the same net go in one draw, so a grown field takes tens of draws.
+- **Nothing jumps.** The card works out for every blade, seed and petal how many rows it needs, and that is no whole number. The last row slides into the tip and is gone just when the next rougher net will do, and a fold flattens before its middle line is left out. So a net only has to be fine enough, and which one it is cannot be seen.
+- **Where a blade would be thinner than a point,** fewer blades of each tuft stand, each as much wider. One that is left out has thinned to nothing first.
+
+Every picture is a pure function of the life time, the clock, the wind, the touch and the list of changes. Nothing may remember the frame before.
+
+What does not move holds still. No chance is drawn anew from one frame to the next, and nothing hand-made is tied to the screen but the paper and the squares. The pen's pressure lies on the skin of a leaf and travels with it. The squares of pixel art lie still on the screen, so wind and touch move a place there by whole squares (`squared` in `body/forces.blood`), and the life and the camera go on in 128 held drawings (`App.held`). `tools/steady.mjs` shows whether it is so.
+
+## From a body to a medium
+
+`body/surface.blood` is the one seam between them.
+
+| Name | Holds |
+| --- | --- |
+| `s_at`, `s_normal`, `s_along` | Place, outward normal and the direction of growth, in the world. |
+| `s_skin` | Coordinates that stay on the skin. Axes: sap distance, turn 0 to 1, radius, and 0 on bark up to 1 on bare sawn or torn wood, where the radius is the distance from the middle of its rings. Organs and blades: distance from the foot, across -1 to 1, along 0 to 1, half width here. Soil: two coordinates on the ground, height of the crumb 0 to 1, then 1 on the skirt of a single plant and 0 in the field. |
+| `s_life` | Time since birth (grass ripens faster, so it counts faster there), how unfolded 0 to 1, openness to the sky 0 to 1, how much light passes through 0 to 1. On soil the second is how far the undergrowth covers it. |
+| `s_passed` | How far each of the three fronts has gone past this place. Below 0 it has not come yet. |
+| `s_who` | The kind (`THREAD` is the crown of threads in a flower, `STAR` a small white petal, `CAP` a mushroom with its foot at 0 to 0.45 along and its gills at 0.45 to 0.6), numbered in `growth/plant.blood`, and a number from 0 to 1 of its own, or the axis. |
+
+`medium_at(s_passed, seam)` answers the medium of a place and how near it lies to the front. Every medium reads the same names. A body never asks which medium paints it, except in `moved`, because each medium answers wind in its own way.
+
+## Changes of medium
+
+A front runs from where it was started along the sap line. For each axis, `growth.Plant.ways` says where the front comes in (`enter`) and how far it has come by then (`cost`), so a place is `cost + |sap - enter|` away, plus its distance inside an organ. Up to three run at once, and the newest that has passed wins. In the field a front runs over the ground, faster the farther out it is, and the hold of a new medium's wind comes in across the front.
+
+## One moment on the card
+
+`body/frame.blood` lists the numbers of a frame in one block, and `body.places()` says where Blood puts them. `time` is life and clock; `wind` is direction x and z, then strength; `touch` is place and pressure; `front` is how far each front has gone, then the seam's width; `mediums` is the first medium, then what each front brings; `screen_` is width and height, then how many points a square of pixel art takes, and how much of a meadow is night.
+
+A vertex program runs through the eye's lens or the sun's, by `push[0].x`. Body numbers its things on the card from 1, medium from 100, view from 200.
+
+`medium.paint` gets the same numbers as `Body.moment`, so that it can leave out what no medium in the frame needs. Where all of a field is pixel art, tufts stand in for the blades, so it asks `Body.draw` for a bare one, soil and first plant alone, and for no shade. What lies on medium's pictures between painting and finishing is medium's own affair. The finished color is multiplied by how solid it is, and nothing is drawn where nothing grows, so any page shows through. The far end of a living meadow is less solid the farther off it is: its haze is whatever lies behind it, an air or a page.
+
+## The air behind a plant
+
+The canvas of a plant is empty wherever nothing grows. A page that wants a backdrop draws `view/sky.blood` on a canvas of its own. `bloodroot_scene` in `view/doors.blood` hands it what it must know of the plant's camera, and it is told of each change of medium at the same moment as the plant.
+
+An air is a place. `view/world.blood` follows the line of sight of the plant's own camera to the ground, to walls of trunks and to the endless distance, and every noise, wash and tuft is asked for there. So the ground turns and draws back with the plant, and nothing that stands still slides against anything else. The storybook's ground is seven long rolls, each an upright card at its own distance from the plant. A card always faces the viewer and passes sideways as fast as that place would, so its wash has a crisp edge from every side. Pixel art moves what is far off by whole squares.
+
+| File | Holds |
+| --- | --- |
+| `clearing.blood`, `washes.blood`, `tiles.blood` | The airs of living, storybook and pixel, each with its ground: soil of the plant's own color round its foot, its shade, then moss and grass. |
+| `undergrowth.blood` | What stands on that ground: blades, strokes of a pen, tufts of squares, and fireflies at night. It has a depth of its own, so this canvas asks for one. |
+
+Each air is there by day and by night. `night` goes from 0 to 1 with every picture, so dusk can fall while somebody looks. The light comes from where the plant's own light comes from. The vine and the stump are never told what time it is: at night they stand where the moon falls through the leaves. Only a meadow, which fills the picture, is dimmed: `medium/night.blood` does it point by point, each in the way of its own medium, so two that share it are as dark as each is alone. `moon` in `web/plant.js` says how much of it is night. The air behind a living meadow lies in the same `dusk`, which `medium/night.blood` gives to both.
+
+## To add a plant or a medium
+
+A name is a number: its place in the lists of `web/plant.js`. The same number stands in Blood, so a new one goes at the end of each list. Nothing stops at a place that was missed, so build it and look at it on the page, alone, during a change, by day and by night.
+
+A plant:
+
+1. `growth/<name>.blood`: one function that takes a seed and answers a `Plant`. `growth/vine.blood` is one to copy. It uses the kinds of axis and organ in `growth/plant.blood`, and ends with `p.settle()`.
+2. `growth/seed.blood`: its number, and its line in `grow`.
+3. `web/plant.js`: its name in `SUBJECTS`.
+4. `web/page/index.html`: its choice in `#subjects`.
+5. `web/page/page.css`: room for one more word in `#subjects`, beside the wind on a narrow phone.
+6. `growth/growth_tests.blood`, `growth/plants_tests.blood` and `view/camera_tests.blood`: its number in each list of subjects, and a test like "a vine holds together across seeds".
+7. `tools/steady.mjs` and `tools/measure.mjs`: its name in what they draw when nobody says.
+
+Camera, shade, touch, wind, all mediums and the airs then work by themselves, because they only read the `Plant`. A new kind of organ is more: `growth/plant.blood`, `body/organ.blood`, `medium/place.blood` and every medium have to know it.
+
+The field is a special case and no plant to copy. It has nothing in memory, and `growth.FIELD` stands for a way of its own in `body/body.blood`, `body/field.blood`, `body/meadow.blood`, `view/app.blood`, `view/doors.blood` and `view/field_camera.blood`.
+
+A medium:
+
+1. `body/frame.blood`: its number, in `frame`.
+2. `body/forces.blood`: how it answers the wind, in `answer`. Without a branch it moves as living does.
+3. `medium/<name>.blood`: one piece with one function, `vec3 <name>(Place p, float fresh)`, that answers a color. `medium/place.blood` says what a `Place` holds, and `fresh` is 1 on a front and 0 where it is over.
+4. `medium/surface.blood`: its piece in the list of `surface`, its line in `painted`, and what `about` says of it: ink lines, squares, or neither. How its soil crumbles, and what it does close to a front, are here too.
+5. `medium/easel.blood`: its number, and a word in `tufted`, or a meadow that is all in it has no blades.
+6. `medium/seam.blood`: only if it changes in whole squares, as pixel art does. Every other one takes the soft front.
+7. `medium/finish.blood` and `medium/night.blood`: only if it needs a pass of its own or another night. By `about`, a meadow with ink is dimmed as a storybook, one in squares as pixel art, and any other as living.
+8. `view/app.blood`: only if it holds its drawings, in `held_moment`.
+9. `view/<air>.blood` and `view/sky.blood`: the air behind it, its piece in the list of `backdrop` and its line in `scene`. Without a line it gets the air of pixel art.
+10. `view/world.blood`: how the front of that air looks, in `covers`. Without a branch it is soft, as for living.
+11. `view/undergrowth.blood` and `Sky.draw`: what stands on its ground, and its fireflies. Without them the ground is bare.
+12. `web/plant.js`: its name in `MEDIUMS`. `web/bloodroot.js` takes every name from there.
+13. `web/page/index.html`: its choice in `#mediums`, with a picture of its own.
+14. `web/page/page.js`: its name in `NAMES`, for the hint.
+15. `web/page/page.css`: room for one more leaf in `#mediums` on a narrow phone, and beside `#life` on a wide page.
+16. `tools/steady.mjs` and `tools/measure.mjs`: its name in what they draw when nobody says.

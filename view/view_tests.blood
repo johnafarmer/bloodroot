@@ -1,0 +1,35 @@
+namespace view
+
+test "a spring ends where it should, and no step size changes its way" {
+    let one = Spring { goal: 1.0, ..Spring.rest(0.0) }
+    let two = one
+    one.step(0.2, 6.0, 0.4)
+    for _ in 0..4 { two.step(0.05, 6.0, 0.4) }
+    assert std.f32.abs(one.at - two.at) < 0.0001
+    for _ in 0..200 { two.step(0.05, 6.0, 0.4) }
+    assert two.at == 1.0
+    assert !two.moving()
+}
+
+test "a ray through a place that is seen goes back to it" {
+    let c = Camera.toward([1.0, 2.0, 5.0], [0.0, 1.0, 0.0], 0.3, 1.5, [0.2, -0.3])
+    let place = [0.3f32, 0.8, -0.2]
+    let p = c.seen(place)
+    let off = growth.flat(growth.sub(place, c.at), c.ray(p[0], p[1]))
+    assert growth.length(off) < 0.001
+}
+
+test "an air sees a place where the camera of the plant sees it" {
+    let yaw: f32 = 0.7
+    let c = Camera.toward([std.f32.sin(yaw) * 4.0 + 0.2, 1.5, std.f32.cos(yaw) * 4.0 - 0.1], [0.2, 0.6, -0.1], 0.32, 1.5, [0.2, -0.3])
+    let place = [0.3f32, 0.0, -0.8]
+    let s = c.stands()
+    // As `seen_` in view/world.blood has it.
+    let (right, beyond) = (std.f32.cos(yaw) * place[0] - std.f32.sin(yaw) * place[2] - s[0], -std.f32.sin(yaw) * place[0] - std.f32.cos(yaw) * place[2] - s[2])
+    let (down, level, up) = (std.f32.sin(s[4]), std.f32.cos(s[4]), place[1] - s[1])
+    let deep = beyond * level - up * down
+    let p = c.seen(place)
+    assert std.f32.abs(deep - p[2]) < 0.001
+    assert std.f32.abs(right / (deep * s[3] * 1.5) + s[5] - p[0]) < 0.001
+    assert std.f32.abs((beyond * down + up * level) / (deep * s[3]) + s[6] - p[1]) < 0.001
+}

@@ -1,0 +1,58 @@
+namespace stage
+
+test "a list says the same how only once and starts over after a pass" {
+    let l = List.new(64)
+    l.begin()
+    l.pass(0, COLOR + DEEP)
+    l.how(SOLID)
+    let long = l.len()
+    l.how(SOLID)
+    assert l.len() == long
+    l.pass(3, 0)
+    l.how(SOLID)
+    assert l.len() == long + 5
+}
+
+test "a draw carries its own numbers" {
+    let l = List.new(64)
+    l.begin()
+    l.draw(301, 302, 0, 36, 5, 9, [1.0, 2.0, 3.0, 4.0])
+    assert l.len() == 12
+    assert l.words[8] == std.f32.to_bits(1.0)
+}
+
+test "numbers are packed small" {
+    assert tens(1.0, 0.0, -1.0) == 511 | 513 << 20
+    assert bytes(1.0, 0.0, 0.5, 1.0) == 255 | 128 << 16 | 255 << 24
+    assert halves(1.0, -2.0) == 15360 | 49152 << 16
+    assert halves(0.5, 0.333251953125) == 14336 | 13653 << 16
+    assert halves(0.00000001, 900000.0) == 31743 << 16
+    assert bytes_of(F16, 4) == 8
+}
+
+@budget(max_heap_allocs: 0)
+fn again(mut l: List) {
+    l.begin()
+    for i in 0..100 { l.draw(1, 2, 0, 36, i.to_u32(), 1, [0.0, 0.0, 0.0, 0.0]) }
+}
+
+test "a frame after the first allocates nothing" {
+    let l = List.new(4096)
+    again(mut l)
+    again(mut l)
+    assert l.len() == 1200
+}
+
+test "a long mesh is drawn in several goes, and a mesh that is there many times is not" {
+    let l = List.new(1000)
+    l.begin()
+    l.draw(1, 2, 30, LONG * 2 + 36, 0, 0, [])
+    // Eight words each: what to do, program, mesh, first, count, from, many, and how many numbers follow.
+    assert l.words.len() == 24
+    assert l.words[3] == 30 && l.words[4] == LONG
+    assert l.words[11] == 30 + LONG && l.words[12] == LONG
+    assert l.words[19] == 30 + LONG * 2 && l.words[20] == 36
+    l.begin()
+    l.draw(1, 2, 0, LONG * 2, 0, 3, [])
+    assert l.words.len() == 8
+}

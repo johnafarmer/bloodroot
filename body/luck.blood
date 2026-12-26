@@ -1,0 +1,61 @@
+// What the card works out about the field, once more in Blood, so that only what is there and can be seen is asked for. `chances` and `blade` say the same to the card.
+namespace body
+
+@overflow(wrap)
+fn dice(x: u32, y: u32, z: u32) -> [f32; 3] {
+    let a = x * 1664525 + 1013904223
+    let b = y * 1664525 + 1013904223
+    let c = z * 1664525 + 1013904223
+    for turn in 0..2 {
+        a += b * c
+        b += c * a
+        c += a * b
+        if turn == 0 {
+            a = a ^ a >> 16
+            b = b ^ b >> 16
+            c = c ^ c >> 16
+        }
+    }
+    [(a >> 8).to_f32() / 16777216.0, (b >> 8).to_f32() / 16777216.0, (c >> 8).to_f32() / 16777216.0]
+}
+
+/// What `hills` looks up, worked out once: a square of whole places from LOW on, WIDE to a side.
+struct Hills { all: Vec<f32> }
+
+const LOW: i32 = -80
+const WIDE: i32 = 250
+
+fn Hills.new() -> Hills {
+    let all: Vec<f32> = Vec.with_capacity<f32>((WIDE * WIDE).to_u64())
+    for x in LOW..LOW + WIDE { for z in LOW..LOW + WIDE { all.push(dice((x + 32768).to_u32(), (z + 32768).to_u32(), 7)[0]) } }
+    Hills { all }
+}
+
+/// Soft hills between 0 and 1, about one to a unit.
+fn Hills.at(h: Hills, x: f32, z: f32) -> f32 {
+    let (cx, cz) = (std.f32.floor(x), std.f32.floor(z))
+    let (fx, fz) = (eased(x - cx), eased(z - cz))
+    let i = ((cx.to_i32() - LOW) * WIDE + cz.to_i32() - LOW).to_u64()
+    let j = i + WIDE.to_u64()
+    growth.mix(growth.mix(h.all[i], h.all[j], fx), growth.mix(h.all[i + 1], h.all[j + 1], fx), fz)
+}
+
+fn eased(t: f32) -> f32 { t * t * t * (t * (t * 6.0 - 15.0) + 10.0) }
+
+/// How long a way along the ground is.
+fn level(x: f32, z: f32) -> f32 { std.f32.sqrt(x * x + z * z) }
+
+/// The slice of the round, from 0 to 1 across it, and the place of number `n` where `each` blades have one of these.
+fn stands(sector: u32, n: f32, each: f32, luck: [f32; 3]) -> (f32, [f32; 2]) {
+    let part = n * 0.61803399 + luck[1] * 0.45
+    let across = part - std.f32.floor(part)
+    let r = THIN * std.f32.sqrt(std.f32.exp((n + luck[0]) * each * SECTORS.to_f32() / (std.f32.PI * THIN * THIN * DENSE)) - 1.0)
+    let a = (sector.to_f32() + across) * 2.0 * std.f32.PI / SECTORS.to_f32()
+    (across, [r * std.f32.cos(a), r * std.f32.sin(a)])
+}
+
+/// How deep the grass gets at a place.
+fn Hills.depth(h: Hills, x: f32, z: f32) -> f32 {
+    let round_ = growth.mix(0.42, 1.0, std.f32.smoothstep(0.1, 1.5, level(x, z)))
+    growth.mix(0.5, 1.35, h.at(x * 0.38 + 3.0, z * 0.38 + 3.0)) * (0.65 + 0.7 * h.at(x * 1.5 + 60.0, z * 1.5 + 60.0)) * round_
+}

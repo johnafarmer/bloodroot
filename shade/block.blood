@@ -1,0 +1,44 @@
+// Numbers that a program reads from a block, written down once: the text for the card and the places Blood fills come from the same list.
+namespace shade
+
+pub struct Block {
+    name: str
+    text: str
+    /// How long it is so far, in words of four bytes.
+    pub words: u32
+}
+
+/// The page ties a block to the place its name begins with, so `B0_frame` is block 0.
+pub fn Block.new(name: str) -> Block { Block { name: name.clone(), text: "", words: 0 } }
+
+fn Block.line(mut b: Block, kind: str, name: str, many: u32, words: u32) -> u32 {
+    let at = b.words
+    b.text.push("  ")
+    b.text.push(kind)
+    b.text.push(" ")
+    b.text.push(name)
+    if many > 0 {
+        b.text.push("[")
+        std.text.push_u64(mut b.text, many.to_u64())
+        b.text.push("]")
+    }
+    b.text.push(";\n")
+    b.words += words * std.num.max(many, 1)
+    at
+}
+
+/// Four numbers. Answers where the first one goes.
+pub fn Block.four(mut b: Block, name: str) -> u32 { b.line("vec4", name, 0, 4) }
+
+/// Many fours in a row.
+pub fn Block.fours(mut b: Block, name: str, many: u32) -> u32 { b.line("vec4", name, many, 4) }
+
+/// Sixteen numbers, column after column.
+pub fn Block.turn(mut b: Block, name: str) -> u32 { b.line("mat4", name, 0, 16) }
+
+pub fn Block.turns(mut b: Block, name: str, many: u32) -> u32 { b.line("mat4", name, many, 16) }
+
+pub fn Block.piece(b: Block) -> Piece {
+    let text = "layout(std140) uniform ${b.name} {\n${b.text}};"
+    piece(b.name, [], text)
+}

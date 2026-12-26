@@ -1,0 +1,5 @@
+.blood/
+dist/bloodroot.txt
+dist/page.js
+out/
+node_modules/

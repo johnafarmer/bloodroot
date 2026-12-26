@@ -1,0 +1,12 @@
+{
+  "name": "bloodroot",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "bash build.sh"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.2"
+  }
+}

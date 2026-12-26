@@ -1,0 +1,39 @@
+// A meadow by night. It fills the picture, so a page has no dark place to stand it in, and it is dimmed point by point, each in the way of its own medium.
+// That way two mediums that share a meadow are both as dark as they are alone.
+namespace medium
+
+// Notes on its text, which travels to the card without them:
+// - `turned_`: The color turned round the grey axis, `s` and `c` the sine and cosine of the angle, and `full` how much of its color it keeps.
+// - `drawn_night`: On paper and in squares the light is flat. The whole meadow turns toward the blue of the hills, and its white petals stay the brightest thing in it.
+fn night() -> shade.Piece {
+    shade.piece("night", [body.frame(), dusk()], shade.Glsl"""
+        vec3 full_(vec3 c, float s) { return clamp(mix(vec3(dot(c, vec3(0.213, 0.715, 0.072))), c, s), 0.0, 1.0); }
+        vec3 turned_(vec3 v, float s, float c) {
+          const vec3 GREY = vec3(0.213, 0.715, 0.072);
+          vec3 to = vec3(dot(v, vec3(-0.213, -0.715, 0.928)), dot(v, vec3(0.143, 0.140, -0.283)), dot(v, vec3(-0.787, 0.715, 0.072)));
+          float grey = dot(v, GREY);
+          return clamp(grey + c * (v - grey) + s * to, 0.0, 1.0);
+        }
+        vec3 bright_(vec3 c, float light, float apart) { return clamp((c * light - 0.5) * apart + 0.5, 0.0, 1.0); }
+
+        vec3 drawn_night(vec3 c, bool squares) {
+          vec3 dark = squares ? bright_(full_(turned_(c, 0.17365, 0.98481), 0.84), 0.72, 1.22) : turned_(full_(bright_(c, 0.52, 1.42), 0.52), 0.55919, 0.82904);
+          return mix(c, dark, screen_.w);
+        }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - Only the middle of a living meadow lies in the moon. `uv` is a place of the picture, up from its foot, and `much` how much of it is night.
+/// What night leaves of the light on a living meadow. The clearing behind it takes the same, so grass, haze and air stay one picture.
+pub fn dusk() -> shade.Piece {
+    shade.piece("dusk", [], shade.Glsl"""
+        vec3 dusk(vec2 uv, float much) {
+          float t = length((uv - vec2(0.47, 0.42)) / vec2(0.58, 0.40));
+          vec3 c = mix(vec3(0.957, 1.0, 0.902), vec3(0.612, 0.788, 0.651), clamp(t / 0.42, 0.0, 1.0));
+          c = mix(c, vec3(0.247, 0.478, 0.439), clamp((t - 0.42) / 0.36, 0.0, 1.0));
+          c = mix(c, vec3(0.169, 0.369, 0.361), clamp((t - 0.78) / 0.22, 0.0, 1.0));
+          return mix(vec3(1.0), c, clamp((0.76 - uv.y) / 0.20, 0.0, 1.0) * much);
+        }
+        """)
+}

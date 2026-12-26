@@ -1,0 +1,77 @@
+// The air of what is living: a clearing in a wood. By day it stands in the first sun, and by night a shaft of moonlight falls through the leaves, just where the plant is.
+namespace view
+
+// Notes on its text, which travels to the card without them:
+// - `trunks`: Upright shadows, each with a place, a width and a lean of its own, that widen into the ground. None stands right behind the plant.
+// - `clearing`: The mist first, and the moon in it. Three rows of trunks, the farthest nearly lost. Leaves that hang in from above and from both sides, with the sky
+//   in the holes between them and light on some. Low bushes at the end of the ground, half taken by the mist.
+// - The shaft of light comes down the way the plant is lit, and the mist shows it.
+fn clearing() -> shade.Piece {
+    shade.piece("clearing", [lights()], shade.Glsl"""
+        float trunks(vec2 q, float many, float blur, float free_) {
+          float x = q.x * many + 0.35 * sin(q.y * 1.3 + floor(q.x * many)) * 0.3, n = floor(x), s = 0.0;
+          for (float i = n - 1.0; i <= n + 1.0; ++i) {
+            float a = dice(vec2(i, 6.0)), wide = mix(0.05, 0.13, dice(vec2(i, 9.0))) * (1.0 + 0.9 * exp(-max(q.y + 0.05, 0.0) * 9.0)), at = i + 0.2 + a * 0.8;
+            if (a > 0.72 || opening(at / many) < free_ || abs(round_(at / many) + 0.78) < 0.26) continue;
+            s = max(s, smoothstep(wide + blur, wide - blur, abs(x - at)));
+          }
+          return s;
+        }
+
+        vec3 clearing(vec2 p) {
+          stand(p);
+          float n = push[3].z, sway = push[0].z * 0.05;
+          vec2 o = heading(), sky_ = vec2(round_(o.x), o.y), to_sun = sky_ - vec2(-0.72, 0.95), to_moon = sky_ - vec2(-0.78, 0.41);
+          float sun_ = exp(-dot(to_sun, to_sun) * 0.9), moon = length(to_moon), glow = exp(-moon * moon * 1.5), up = smoothstep(1.25, 0.35, o.y);
+          vec3 mist = mix(vec3(0.74, 0.89, 0.70), vec3(1.0, 0.985, 0.86), sun_), low = mix(vec3(0.072, 0.205, 0.172), vec3(0.190, 0.410, 0.320), glow);
+          vec3 c = mix(mist, vec3(0.90, 0.97, 0.88), smoothstep(0.35, 1.25, o.y) * 0.7);
+          vec3 dark = mix(low, vec3(0.024, 0.088, 0.094), smoothstep(0.0, 1.1, o.y) * (1.0 - 0.6 * glow));
+          dark += vec3(0.20, 0.31, 0.24) * exp(-moon * 5.0) + vec3(0.62, 0.68, 0.55) * smoothstep(0.098, 0.082, moon) * (0.80 + 0.20 * cloudy(to_moon * 14.0));
+          c = mix(c, dark, n);
+
+          vec2 far = wall(20.0), mid = wall(12.0), near = wall(8.0);
+          c = mix(c, mix(vec3(0.55, 0.75, 0.55), vec3(0.030, 0.100, 0.096), n), mix(0.42 * (1.0 - 0.75 * sun_), 0.62, n) * up * trunks(far, 3.4, 0.10, 0.0));
+          c = mix(c, mix(vec3(0.33, 0.55, 0.38), vec3(0.014, 0.058, 0.058), n), mix(0.50 * (1.0 - 0.8 * sun_), 0.85, n) * up * trunks(mid, 1.9, 0.07, 0.25));
+          if (n > 0.0) c = mix(c, vec3(0.007, 0.034, 0.036), n * 0.94 * trunks(near, 1.15, 0.045, 0.85));
+
+          vec2 hang = near + 0.012 * vec2(sin(sway * 7.0 + near.y * 3.0), cos(sway * 6.0 + near.x * 3.0)) * (0.3 + 2.0 * push[2].w);
+          hang += 0.34 * (vec2(cloudy(hang * 2.3 + 1.0), cloudy(hang * 2.3 + 31.0)) - 0.5);
+          float mass = 0.62 * cloudy(hang * vec2(1.2, 1.4) + 2.0) + 0.38 * cloudy(hang * 3.6 + 8.0) + 0.24 * smoothstep(0.3, 1.8, opening(near.x)) + 0.12 * smoothstep(0.5, 1.4, near.y) - 0.34 * mix(sun_, glow * 0.7, n);
+          float lit = smoothstep(0.52, 0.74, cloudy(hang * 4.2 + 4.0)) * smoothstep(0.5, 0.75, mass);
+          c = mix(c, mix(vec3(0.58, 0.79, 0.44), vec3(0.034, 0.118, 0.092), n), 0.85 * smoothstep(0.50, 0.66, mass));
+          c = mix(c, mix(vec3(0.27, 0.54, 0.31), vec3(0.010, 0.052, 0.046), n), mix(0.80, 0.92, n) * smoothstep(0.62, 0.86, mass));
+          c += mix(vec3(0.24, 0.25, 0.09), vec3(0.075, 0.150, 0.095) * (0.25 + 1.6 * glow), n) * lit;
+
+          vec3 haze = mix(mix(vec3(0.72, 0.87, 0.60), vec3(0.93, 0.97, 0.72), sun_), low * 0.92, n);
+          c = mix(c, haze, exp(-max(o.y, 0.0) * mix(10.0, 7.0, n)));
+          float bush = 0.10 * (cloudy(vec2(far.x * 2.4, 3.0)) - 0.35) + 0.05 * cloudy(vec2(far.x * 7.0, 8.0)), land = max(smoothstep(0.05, -0.03, far.y - bush), step(o.y, 0.0));
+          if (land > 0.0) {
+            vec3 g = haze;
+            if (way_.y < 0.0) {
+              vec4 f = floor_at();
+              vec2 w = world(f.xy);
+              float broad = cloudy(w * 0.55 + 3.0), patch_ = cloudy(w * 1.9 + 14.0), rough = grains(w, f.w), bare = earthy(w), shade_ = shadow(w);
+              vec3 grass = mix(vec3(0.052, 0.128, 0.026), vec3(0.120, 0.215, 0.034), smoothstep(0.30, 0.70, 0.6 * patch_ + 0.4 * broad + 0.8 * rough));
+              // Under the blades it is darker than they are.
+              grass *= mix(0.70, 1.0, smoothstep(1.6, 4.6, length(w)));
+              vec3 soil = mix(vec3(0.066, 0.040, 0.022), vec3(0.165, 0.103, 0.057), clamp(0.55 + 1.5 * rough, 0.0, 1.0)) * (0.8 + 0.4 * patch_);
+              vec3 flesh = mix(grass * (1.0 + 1.1 * rough), soil, bare);
+              // By day it gets deeper toward the hand.
+              flesh *= mix(mix(0.62, 1.0, smoothstep(2.2, 5.5, f.z)), 1.0, max(n, bare));
+              g = mix(film(flesh * falls(w, shade_) * 1.12), g, 1.0 - exp(-pow(max(f.z - 3.6, 0.0) * 0.13, 1.4)));
+            }
+            c = mix(c, g, land);
+          }
+
+          vec3 s = vec3(SUN.x * cos(push[2].x) - SUN.z * sin(push[2].x), SUN.y, -SUN.x * sin(push[2].x) - SUN.z * cos(push[2].x));
+          vec2 from = seen_(vec3(0.0)).xy, to = seen_(s * 2.4).xy, way = normalize(to - from), off = p - from;
+          float along = dot(off, way), aside = abs(dot(off, vec2(way.y, -way.x))), half_ = 0.30 + 0.16 * max(along, 0.0);
+          float shaft = smoothstep(half_, half_ * 0.25, aside) * smoothstep(-0.10, 0.25, along) * (0.72 + 0.56 * soft(vec2(dot(off, vec2(way.y, -way.x)) * 9.0 / (1.0 + 0.5 * along), 0.3 + sway * 0.5)));
+          c += vec3(0.075, 0.120, 0.098) * shaft * n;
+
+          vec2 beam = vec2(dot(sky_, vec2(0.80, 0.60)), dot(sky_ - vec2(-0.9, 0.85), vec2(0.60, -0.80)));
+          float rays = smoothstep(0.35, 0.85, soft(vec2(beam.x * 4.6 + 5.0, 0.3 + sway * 0.4))) * smoothstep(2.2, 0.1, beam.y);
+          return c + vec3(0.13, 0.125, 0.06) * rays * (1.0 - n);
+        }
+        """)
+}

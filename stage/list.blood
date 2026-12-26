@@ -1,0 +1,166 @@
+// One frame's worth of commands. It is filled anew for each frame and keeps its memory, so once it has grown a frame allocates nothing.
+namespace stage
+
+const PASS: u32 = 1
+const PORT: u32 = 2
+const HOW: u32 = 3
+const BIND: u32 = 4
+const DRAW: u32 = 5
+const FILL: u32 = 6
+const SETTLE: u32 = 7
+const SHRINK: u32 = 8
+const TIME: u32 = 9
+const TIE: u32 = 10
+const DEPTHS: u32 = 11
+
+// How a draw meets what is there already. Added together.
+pub const TEST: u32 = 1
+pub const WRITE: u32 = 2
+/// Only where the depth is the very same.
+pub const SAME: u32 = 4
+/// Over what is there. The color is already multiplied by how solid it is. The fourth number of the picture stays as it was, for all three.
+pub const OVER: u32 = 8
+pub const ADD: u32 = 16
+pub const TIMES: u32 = 32
+/// Leaves out sides that look away, or toward.
+pub const FRONTS: u32 = 64
+pub const BACKS: u32 = 128
+/// Writes depth and no color.
+pub const BLIND: u32 = 256
+/// Pushed back a little, for things that throw shade.
+pub const PUSHED: u32 = 512
+/// How solid a point is decides how many of its smooth samples it takes.
+pub const COVER: u32 = 1024
+
+pub const SOLID: u32 = 1 + 2 + 64
+
+// What a pass empties first.
+pub const COLOR: u32 = 1
+pub const DEEP: u32 = 2
+
+pub struct List {
+    words: Vec<u32>
+    how: u32
+}
+
+pub fn List.new(room: u64) -> List { List { words: Vec.with_capacity<u32>(room), how: 0 } }
+
+pub fn List.begin(mut l: List) {
+    l.words.clear()
+    l.how = std.u32.MAX
+}
+
+/// Draws on a target from here on. 0 is the canvas. `empty` says what is wiped first.
+pub fn List.pass(mut l: List, target: u32, empty: u32) {
+    l.words.push(PASS)
+    l.words.push(target)
+    l.words.push(empty)
+    l.how = std.u32.MAX
+}
+
+/// Draws on a part of the target only.
+pub fn List.port(mut l: List, x: u32, y: u32, width: u32, height: u32) {
+    l.words.push(PORT)
+    l.words.push(x)
+    l.words.push(y)
+    l.words.push(width)
+    l.words.push(height)
+}
+
+/// From here on, until the next `pass`, everything lies between these two depths, 0 at the eye and 1 the farthest. Worlds with lenses of their own can share one target this
+/// way, each in front of the next, and may be drawn in any order: nearest first, and what is hidden costs nothing.
+pub fn List.depths(mut l: List, from: f32, to: f32) {
+    l.words.push(DEPTHS)
+    l.words.push(from.to_bits())
+    l.words.push(to.to_bits())
+}
+
+pub fn List.how(mut l: List, how: u32) {
+    if l.how == how { return }
+    l.how = how
+    l.words.push(HOW)
+    l.words.push(how)
+}
+
+/// Which picture the programs see at a place. A sampler says its place in its name: `t3_sun` is place 3.
+pub fn List.bind(mut l: List, place: u32, picture: u32) {
+    l.words.push(BIND)
+    l.words.push(place)
+    l.words.push(picture)
+}
+
+/// Which buffer the programs see as a block. `B0_frame` is block 0.
+pub fn List.tie(mut l: List, block: u32, buffer: u32) {
+    l.words.push(TIE)
+    l.words.push(block)
+    l.words.push(buffer)
+}
+
+/// At most so many corners go to the card in one drawing, a whole number of triangles. A card cannot always be interrupted in the middle of one, and whoever else needs it waits.
+const LONG: u32 = 96000
+
+/// Draws corners `first` to `first + count` of a mesh. `many` is how often, and 0 for a mesh that is there once. `from` is the first of the many.
+/// `push` is up to 16 sets of four numbers for this draw alone, seen as `uniform vec4 push[N]`.
+pub fn List.draw(mut l: List, program: u32, mesh: u32, first: u32, count: u32, from: u32, many: u32, push: [f32]) {
+    let at = first
+    let left = count
+    while many == 0 && left > LONG {
+        l.one(program, mesh, at, LONG, from, many, push)
+        at += LONG
+        left -= LONG
+    }
+    l.one(program, mesh, at, left, from, many, push)
+}
+
+fn List.one(mut l: List, program: u32, mesh: u32, first: u32, count: u32, from: u32, many: u32, push: [f32]) {
+    l.words.push(DRAW)
+    l.words.push(program)
+    l.words.push(mesh)
+    l.words.push(first)
+    l.words.push(count)
+    l.words.push(from)
+    l.words.push(many)
+    l.words.push(push.len().to_u32())
+    for i in 0..push.len() { l.words.push(push[i].to_bits()) }
+}
+
+/// Puts new numbers into a buffer, from byte `at` on. They travel inside the list.
+pub fn List.fill(mut l: List, buffer: u32, at: u32, data: [f32]) {
+    l.words.push(FILL)
+    l.words.push(buffer)
+    l.words.push(at)
+    l.words.push(data.len().to_u32())
+    for i in 0..data.len() { l.words.push(data[i].to_bits()) }
+}
+
+pub fn List.fill_words(mut l: List, buffer: u32, at: u32, data: [u32]) {
+    l.words.push(FILL)
+    l.words.push(buffer)
+    l.words.push(at)
+    l.words.push(data.len().to_u32())
+    for i in 0..data.len() { l.words.push(data[i]) }
+}
+
+/// Makes plain pictures of a smooth target. `what` is COLOR, DEEP or both. The target itself is let go: what was on it is gone.
+pub fn List.settle(mut l: List, from: u32, to: u32, what: u32) {
+    l.words.push(SETTLE)
+    l.words.push(from)
+    l.words.push(to)
+    l.words.push(what)
+}
+
+/// Makes all the smaller sizes of a picture.
+pub fn List.shrink(mut l: List, picture: u32) {
+    l.words.push(SHRINK)
+    l.words.push(picture)
+}
+
+/// What follows is measured under this number, when somebody measures.
+pub fn List.time(mut l: List, number: u32) {
+    l.words.push(TIME)
+    l.words.push(number)
+}
+
+pub fn List.run(l: List) needs { Card } { Card.run(l.words) }
+
+pub fn List.len(l: List) -> u64 { l.words.len() }

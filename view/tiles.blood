@@ -1,0 +1,72 @@
+// The air of pixel art: few colors, whole squares, and a pattern of squares where one color turns into the next.
+namespace view
+
+// Notes on its text, which travels to the card without them:
+// - `tint`: The colors of day, or of night. While one turns into the other, more and more squares have the new one.
+// - `tiles`: What is far off is drawn on a strip that moves by whole squares only, as the camera turns and the horizon rises, so no edge in it ever changes.
+//   Clouds are heaps of five round puffs on a flat foot, lit from the side of the sun, in rows that go at their own pace. The two lower rows fit under the upper edge whole. They pass behind the moon, or they would bite pieces out of it. Every tree of the wood is a round crown.
+// - `ramp`: Which color of its ramp the ground has, `deep` below the horizon and `r` from the plant, before patches change it.
+// - The colors of the ground follow how near it is. Patches of another green lie at their own places in it, and the soil with the shade of the plant.
+fn tiles() -> shade.Piece {
+    shade.piece("tiles", [world(), squares()], shade.Glsl"""
+        const vec3 DAY[6] = vec3[6](vec3(0.85, 0.97, 0.80), vec3(0.62, 0.93, 0.87), vec3(0.42, 0.83, 0.92), vec3(0.27, 0.70, 0.93), vec3(0.20, 0.56, 0.89), vec3(0.18, 0.45, 0.80));
+        const vec3 DUSK[6] = vec3[6](vec3(0.216, 0.471, 0.455), vec3(0.145, 0.365, 0.408), vec3(0.106, 0.267, 0.357), vec3(0.082, 0.192, 0.306), vec3(0.067, 0.133, 0.247), vec3(0.055, 0.094, 0.196));
+        const vec3 MEADOW[6] = vec3[6](vec3(0.76, 0.92, 0.47), vec3(0.62, 0.86, 0.40), vec3(0.45, 0.77, 0.36), vec3(0.31, 0.65, 0.34), vec3(0.20, 0.52, 0.32), vec3(0.13, 0.40, 0.29));
+        const vec3 MOOR[6] = vec3[6](vec3(0.365, 0.588, 0.365), vec3(0.200, 0.427, 0.310), vec3(0.133, 0.322, 0.282), vec3(0.094, 0.243, 0.247), vec3(0.067, 0.184, 0.212), vec3(0.051, 0.133, 0.176));
+        vec3 tint(vec3 day, vec3 dark, float b) { return b < push[3].z ? dark : day; }
+        float ramp(float deep, float r, float b, bool dark) {
+          float hole = dark && push[3].w < 0.5 ? 3.6 * pool_of(r * 0.95) : 0.0;
+          return (dark ? min(deep * 2.6, 3.3) + 0.5 : min(deep * 4.4, 3.9) - 0.2) + b - hole;
+        }
+        vec3 tiles(vec2 at) {
+          vec4 n = cell_of(at);
+          stand(n.xy);
+          float b = bayer(at), q = 2.0 * side() / push[0].y, beat = push[0].z, x = (n.z - floor(push[0].x / side() * 0.5) - floor(push[2].x / 0.32 / q + 0.5) + 0.5) * q, y = (n.w - floor((push[0].w + 1.0) / q + 0.5) + 0.5) * q;
+          bool dark = b < push[3].z;
+          int k = int(clamp(y * 3.6 + b, 0.0, 5.0));
+          vec3 c = dark ? DUSK[k] : DAY[k];
+          vec2 off = vec2(round_(x), y) - (dark ? vec2(-0.66, 0.41) : vec2(-0.62, 1.0));
+          float r = length(off);
+          if (dark) {
+            vec2 cell = floor(vec2(x, y) / q / 9.0), d = floor(vec2(x, y) / q) - cell * 9.0 - 2.0 - floor(5.0 * vec2(dice(cell + 3.0), dice(cell + 8.0)));
+            float s = dice(cell + 50.0);
+            if (s < 0.34 && y > 0.3 && (d == vec2(0.0) || (s < 0.05 && abs(d.x) + abs(d.y) < 1.5))) c = d == vec2(0.0) ? vec3(0.941, 0.957, 0.780) : vec3(0.216, 0.471, 0.455);
+            if (r < 0.125) c = distance(off, vec2(0.035, 0.030)) < 0.035 || distance(off, vec2(-0.045, -0.030)) < 0.024 || distance(off, vec2(0.02, -0.07)) < 0.018 ? vec3(0.773, 0.835, 0.671) : off.x - off.y > 0.115 ? vec3(0.773, 0.835, 0.671) : vec3(0.957, 0.965, 0.816);
+            else if (r < 0.125 + 0.13 * b) c = DUSK[max(k - 2, 0)];
+          } else if (r < 0.17) c = vec3(1.0, 0.96, 0.66); else if (r < 0.17 + 0.1 * b) c = mix(c, vec3(1.0, 0.98, 0.80), 0.6);
+          for (int i = 0; i < 3 && !(dark && r < 0.125); ++i) {
+            float k = float(i), wide = i == 0 ? 1.15 : i == 1 ? 0.62 : 1.5, big = i == 0 ? 0.150 : i == 1 ? 0.056 : 0.20, at_ = x + floor(beat * (0.6 + 0.4 * k) * (1.0 + 2.0 * push[2].w)) * q + k * 0.37, n = floor(at_ / wide), high = big * (0.65 + 0.35 * dice(vec2(n, k + 31.0))), up = y - floor(((i == 0 ? 0.43 : i == 1 ? 0.53 : 1.02) + (i == 0 ? 0.04 : 0.12) * dice(vec2(n, k + 51.0))) / q) * q;
+            if (up < 0.0 || up > 1.6 * big || dice(vec2(n, k + 71.0)) < 0.25) continue;
+            float in_ = at_ - (n + 0.42 + 0.16 * dice(vec2(n, k + 11.0))) * wide, best = 0.0, lit = 0.0;
+            for (int j = -2; j <= 2; ++j) {
+              float u = float(j), r = high * (0.86 - 0.24 * abs(u) + 0.30 * (dice(vec2(n * 5.0 + u, k + 3.0)) - 0.5));
+              vec2 to = vec2(in_ - u * 0.68 * high, up - r * 0.45);
+              float deep = 1.0 - length(to) / r;
+              if (deep > best) { best = deep; lit = (to.y - 0.45 * to.x) / r; }
+            }
+            if (best > 0.0) c = lit > 0.42 + 0.10 * b ? tint(vec3(1.0), vec3(0.365, 0.580, 0.561), b) : up > 0.22 * high + b * 0.16 * high ? tint(vec3(0.90, 0.98, 0.98), vec3(0.196, 0.400, 0.443), b) : tint(vec3(0.70, 0.89, 0.95), vec3(0.133, 0.294, 0.373), b);
+          }
+          float far = 0.20 + 0.16 * soft(vec2(x * 1.7, 2.0)) + 0.03 * soft(vec2(x * 9.0, 1.0)), near = 0.06 + 0.13 * soft(vec2(x * 2.6 + 7.0, 5.0));
+          float tree = floor(x * 11.0), in_ = fract(x * 11.0) - 0.5;
+          near += (0.03 + 0.05 * dice(vec2(tree, 2.0))) * sqrt(max(1.0 - 4.0 * in_ * in_, 0.0));
+          if (y < far) c = y > far - 0.025 ? tint(vec3(0.55, 0.86, 0.68), vec3(0.153, 0.365, 0.380), b) : y > far * 0.5 + (b - 0.5) * 0.12 ? tint(vec3(0.40, 0.76, 0.62), vec3(0.090, 0.243, 0.290), b) : tint(vec3(0.50, 0.84, 0.66), vec3(0.118, 0.298, 0.325), b);
+          if (y < near) c = y > near - 0.02 - 0.03 * b ? tint(vec3(0.42, 0.76, 0.36), vec3(0.129, 0.325, 0.282), b) : y > near * 0.45 + (b - 0.5) * 0.06 ? tint(vec3(0.22, 0.58, 0.34), vec3(0.063, 0.180, 0.204), b) : tint(vec3(0.13, 0.44, 0.31), vec3(0.043, 0.129, 0.165), b);
+          if (y < 0.0) {
+            vec4 f = floor_at();
+            vec2 w = world(f.xy);
+            float deep = -y, r = length(w), broad = soft(w * 0.8 + 4.0) * 0.7 + soft(w * 2.1) * 0.3, held = smoothstep(0.5, 0.14, f.w * 6.0);
+            float at_ = ramp(deep, r, b, dark) + (broad > 0.60 ? 0.9 : broad < 0.38 ? -0.9 : 0.0) * held;
+            k = int(clamp(at_, 0.0, 5.0));
+            c = dark ? MOOR[k] : MEADOW[k];
+            if (push[3].w < 0.5) {
+              float wide = push[8].x, soil = r - wide - sqrt(wide) * (0.10 - 0.16 * push[5].w + 0.62 * (soft(w * 3.4 / sqrt(wide) + 9.0) - 0.45) + 0.14 * (soft(w * 9.0) - 0.5));
+              if (soil < 0.0) c = soft(w * 7.0 + 30.0) > 0.56 ? vec3(0.808, 0.627, 0.404) : vec3(0.627, 0.435, 0.290);
+              else if (soil < 0.07 * wide + 0.03) c = dark ? vec3(0.216, 0.471, 0.275) : MEADOW[3];
+              float shade_ = shadow(w);
+              if (shade_ > 0.30 + 0.25 * b) c = soil < 0.0 ? vec3(0.439, 0.282, 0.247) : dark ? MOOR[min(k + 2, 5)] : MEADOW[min(max(k + 2, 4), 5)];
+            }
+          }
+          return c;
+        }
+        """)
+}

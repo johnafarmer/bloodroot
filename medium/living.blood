@@ -1,0 +1,143 @@
+// Living tissue in warm, soft daylight. Light falls on it, through it, and back from the ground.
+namespace medium
+
+// Notes on its text, which travels to the card without them:
+// - `sky`: The sky a soft day has, and the green ground under it.
+// - `film`: What film makes of light: soft at both ends, and already as the eye will see it.
+// - `living`: `fresh` is tissue that has only just come alive.
+// - Dead wood is silver and dry. With life the color comes back, and the low places stay wet.
+// - The crown of threads is banded, dark at the foot and pale before its violet tips.
+// - The foot, then the gills under the cap, then its skin.
+// - Leaves and blades. Young ones are pale, thin and yellow, old ones deep and waxy.
+// - Through it from behind: the sun, and a little of the sky.
+// - Down on young stems catches the light at the edge.
+// - The sun and the sky in the wax.
+// - A meadow is cool in its hollows and warm on its crests, and dark between its clumps.
+// - `clear_`: How much of a place in a meadow the haze leaves. Far off the grass thins out to nothing, so it goes into whatever air or page is behind it.
+// - Blades thinner than a point shine as a coat and not one by one.
+fn living() -> shade.Piece {
+    shade.piece("living", [place()], shade.Glsl"""
+        vec3 sky(vec3 way) {
+          return mix(vec3(0.25, 0.33, 0.10), mix(vec3(0.80, 0.86, 0.84), vec3(0.34, 0.56, 0.86), smoothstep(0.0, 0.9, way.y)), smoothstep(-0.35, 0.25, way.y));
+        }
+
+        vec3 film(vec3 c) { c = max(c, 0.0); return clamp(c / (c + 0.165) * 1.03, 0.0, 1.0); }
+
+        float clear_() { return 1.0 - 0.94 * smoothstep(0.06, 0.80, 1.0 - exp(-max(distance(eye.xyz, s_at) - 3.0, 0.0) * 0.055)); }
+
+        vec3 living(Place p, float fresh) {
+          const vec3 sunny = vec3(2.55, 2.20, 1.62);
+          vec3 l = sun.xyz, n = p.n, flesh, through;
+          float ripe = p.ripe * (1.0 - 0.75 * fresh), gloss = 0.5, shine = 0.6, deep = 1.0;
+          vec4 g = texture(t5_grain, p.skin * 1.7), f = texture(t5_grain, p.skin * 9.0);
+          if (woody(p.kind)) {
+            vec4 wide = bark(p.at.x, p.at.y, s_skin.z, vec2(1.6, 0.55)), fine = bark(p.at.x, p.at.y, s_skin.z, vec2(5.0, 1.6)), lichen = bark(p.at.x, p.at.y, s_skin.z, vec2(0.9, 1.0));
+            float e = max(p.point, 0.004), turn = e / (6.28318 * s_skin.z), plate = plates(p.at.x, p.at.y), deep_ = min(s_skin.z * 0.13, 0.016) / e;
+            n = tilted(n, vec2(plates(p.at.x + turn, p.at.y) - plate, plates(p.at.x, p.at.y + e) - plate) * deep_);
+            n = normalize(n + (fine.rgb - 0.5) * 0.35);
+            deep = mix(0.42, 1.0, plate);
+            flesh = mix(vec3(0.12, 0.078, 0.048), mix(vec3(0.36, 0.25, 0.155), vec3(0.42, 0.36, 0.28), wide.b), plate * (0.55 + 0.45 * fine.r));
+            float pale = smoothstep(0.60, 0.70, lichen.r + 0.16 * (fine.g - 0.5) + 0.10 * p.n.y) * plate;
+            flesh = mix(flesh, mix(vec3(0.30, 0.36, 0.27), vec3(0.42, 0.44, 0.22), smoothstep(0.5, 0.7, lichen.b)), pale * 0.85);
+            float green = smoothstep(0.50, 0.68, lichen.b + 0.30 * p.n.y - 0.12 * plate);
+            flesh = mix(flesh, vec3(0.085, 0.145, 0.025), green * 0.75 * p.wet);
+            flesh = mix(vec3(0.16, 0.20, 0.06), flesh, smoothstep(0.0, 0.22, s_life.x));
+            float wet = (1.0 - plate) * smoothstep(0.30, 0.6, wide.b) * p.wet, grey = dot(flesh, vec3(0.35, 0.5, 0.15));
+            flesh = mix(vec3(1.02, 1.0, 0.95) * (grey * 0.68 + 0.035), flesh, 0.15 + 0.85 * p.wet);
+            if (p.bare > 0.0) {
+              vec2 ring = rings(p);
+              vec3 face = mix(vec3(0.225, 0.218, 0.205), vec3(0.34, 0.24, 0.135), 0.25 + 0.45 * p.wet) * (0.82 + 0.36 * wide.r) * (1.0 - 0.50 * ring.x);
+              face *= 1.0 - 0.45 * smoothstep(0.09, 0.0, s_skin.z);
+              flesh = mix(flesh, mix(face, vec3(0.035, 0.025, 0.02), ring.y), p.bare);
+              n = normalize(mix(n, p.n, p.bare * 0.85));
+              deep = mix(deep, 1.0 - 0.7 * ring.y, p.bare);
+              wet *= 1.0 - p.bare;
+            }
+            flesh *= 1.0 - 0.35 * wet;
+            gloss = mix(0.72, 0.28, wet); shine = mix(0.35, 0.9, wet);
+            through = vec3(0.0);
+          } else if (axis_(p.kind)) {
+            vec4 ridge = bark(p.at.x, p.at.y, s_skin.z, vec2(6.0, 0.7));
+            float old = smoothstep(0.35, 0.85, s_life.x) * smoothstep(0.012, 0.03, s_skin.z);
+            flesh = mix(mix(vec3(0.26, 0.36, 0.09), vec3(0.13, 0.24, 0.045), ripe), mix(vec3(0.11, 0.10, 0.045), vec3(0.23, 0.19, 0.10), ridge.r), old * 0.8);
+            flesh = mix(flesh, vec3(0.24, 0.11, 0.09), 0.35 * smoothstep(0.45, 0.8, ridge.b) * (1.0 - old));
+            n = normalize(n + (ridge.rgb - 0.5) * 0.25);
+            through = flesh * vec3(1.2, 1.3, 0.5) * 0.35 * (1.0 - old);
+            gloss = 0.48;
+          } else if (petals(p.kind)) {
+            float throat = smoothstep(0.42, 0.02, p.at.y), edge = smoothstep(0.35, 1.0, p.at.y);
+            flesh = mix(vec3(0.33, 0.24, 0.80), vec3(0.15, 0.08, 0.60), edge * (0.65 + 0.35 * g.r));
+            flesh = mix(flesh, vec3(0.62, 0.22, 0.62), 0.55 * p.vein + 0.35 * p.rib);
+            flesh = mix(flesh, vec3(0.93, 0.88, 0.70), throat);
+            if (p.kind == STAR) flesh = mix(vec3(0.37, 0.37, 0.345), vec3(0.36, 0.42, 0.15), throat * 0.8) * (1.0 - 0.50 * p.vein) * (0.74 + 0.26 * smoothstep(0.05, 0.7, p.at.y)) * (1.0 - 0.14 * abs(p.at.x)) * (0.86 + 0.28 * g.r);
+            flesh = mix(vec3(0.24, 0.34, 0.13), flesh, smoothstep(0.02, 0.45, p.grown));
+            through = flesh * vec3(1.15, 0.9, 1.1);
+            n = normalize(n + (g.rgb - 0.5) * 0.30);
+            gloss = 0.6; shine = 0.45;
+          } else if (p.kind == THREAD) {
+            flesh = mix(vec3(0.20, 0.03, 0.30), vec3(0.88, 0.85, 0.92), smoothstep(0.22, 0.34, p.at.y));
+            flesh = mix(flesh, vec3(0.16, 0.14, 0.74), smoothstep(0.55, 0.78, p.at.y));
+            through = flesh * 0.6; gloss = 0.6;
+          } else if (p.kind == CAP) {
+            float cap = smoothstep(0.58, 0.63, p.at.y), gill = smoothstep(0.44, 0.47, p.at.y) * (1.0 - cap);
+            flesh = mix(vec3(0.74, 0.66, 0.50), mix(vec3(0.66, 0.36, 0.13), vec3(0.88, 0.68, 0.38), smoothstep(0.98, 0.62, p.at.y + (g.r - 0.5) * 0.2)), cap);
+            flesh = mix(flesh, vec3(0.80, 0.70, 0.56) * (0.55 + 0.45 * abs(sin(p.at.x * 60.0))), gill);
+            through = flesh * vec3(0.5, 0.35, 0.22); gloss = mix(0.7, 0.34, cap);
+          } else if (p.kind == SEED) {
+            flesh = mix(vec3(0.30, 0.33, 0.10), vec3(0.62, 0.46, 0.20), clamp(p.ripe * 0.8 + 0.4 * (p.own - 0.5), 0.0, 1.0));
+            through = flesh * vec3(1.2, 1.0, 0.6); gloss = 0.55;
+          } else if (p.kind == HEART) {
+            flesh = mix(vec3(0.72, 0.38, 0.03), vec3(0.93, 0.72, 0.16), g.g);
+            through = flesh * 0.5; gloss = 0.7;
+          } else if (p.kind == MOSS) {
+            flesh = mix(vec3(0.045, 0.095, 0.012), vec3(0.21, 0.32, 0.035), smoothstep(0.0, 1.0, p.at.y)) * (0.75 + 0.5 * p.own);
+            through = mix(vec3(0.10, 0.16, 0.01), vec3(0.62, 0.80, 0.10), p.at.y * p.at.y);
+            deep = mix(0.35, 1.0, p.at.y); gloss = 0.75; shine = 0.3;
+          } else if (p.kind == GROUND) {
+            flesh = mix(vec3(0.066, 0.040, 0.022), vec3(0.165, 0.103, 0.057), f.g * 0.5 + 0.9 * (f.r - 0.25)) * (0.75 + 0.5 * g.r);
+            if (p.litter) flesh = mix(vec3(0.30, 0.155, 0.055), vec3(0.42, 0.29, 0.14), clamp(p.own + 0.5 * (g.r - 0.5), 0.0, 1.0)) * (1.0 - 0.35 * max(p.rib, p.vein));
+            else n = normalize(n + (f.rgb - 0.5) * 0.9);
+            flesh = mix(flesh, mix(vec3(0.042, 0.092, 0.014), vec3(0.125, 0.185, 0.032), g.r * 0.6 + f.g * 0.4), p.cover * 0.92);
+            through = p.litter ? flesh * vec3(0.7, 0.45, 0.2) : vec3(0.0); gloss = 0.85; shine = 0.25;
+          } else {
+            float other = (p.own - 0.5) * 0.5 + (g.r - 0.5) * 0.35;
+            flesh = mix(vec3(0.23, 0.36, 0.055), mix(vec3(0.040, 0.135, 0.022), vec3(0.075, 0.185, 0.020), clamp(0.5 + other, 0.0, 1.0)), ripe);
+            through = mix(vec3(0.62, 0.80, 0.09), mix(vec3(0.16, 0.42, 0.045), vec3(0.36, 0.55, 0.05), clamp(0.5 + other, 0.0, 1.0)), ripe);
+            bool blade = p.kind == BLADE;
+            if (blade) {
+              flesh = mix(flesh * vec3(1.15, 0.95, 0.9), flesh * vec3(1.5, 1.35, 0.9), p.at.y);
+              deep = mix(0.30, 1.0, smoothstep(0.0, 0.75, p.at.y));
+              n = normalize(n + 0.35 * normalize(cross(n, s_along)) * p.at.x);
+            } else n = normalize(tilted(n, p.slope * mix(0.10, 0.24, ripe)) + (f.rgb - 0.5) * 0.10 + (g.rgb - 0.5) * 0.18);
+            float veins = max(p.rib, p.vein * 0.8);
+            bool under = dot(s_normal, p.v) < 0.0;
+            flesh = mix(flesh, flesh * 1.3 + vec3(0.03, 0.05, 0.012), veins * 0.7);
+            if (under) flesh = mix(flesh, vec3(0.15, 0.22, 0.09), 0.4);
+            through *= mix(vec3(1.0), vec3(0.33, 0.42, 0.22), veins) * (0.82 + 0.3 * p.bulge);
+            gloss = mix(0.54, 0.40, ripe) + 0.12 * g.g; shine = under ? 0.25 : mix(0.4, 1.0, ripe);
+            if (blade) { float coat = smoothstep(5.0, 1.0, p.wide); gloss = mix(gloss, 0.8, coat); shine *= 1.0 - 0.75 * coat; }
+            flesh = mix(flesh, vec3(0.30, 0.22, 0.05), 0.5 * smoothstep(0.004, 0.0, p.rim) * ripe * smoothstep(0.55, 0.75, p.own));
+          }
+          if (p.field && p.kind != SEED && (p.kind != GROUND || p.cover > 0.0)) {
+            float warm = clamp(0.65 * p.land.x + 0.55 * p.land.y - 0.10, 0.0, 1.0), on = p.kind == GROUND ? p.cover : 1.0;
+            flesh *= mix(vec3(1.0), mix(vec3(0.50, 0.92, 1.70), vec3(1.65, 1.22, 0.80), warm), on);
+            through *= mix(vec3(0.62, 0.95, 1.5), vec3(1.35, 1.08, 0.9), warm);
+            deep *= mix(1.0, mix(0.32, 1.0, smoothstep(0.20, 0.62, p.land.y * 0.8 + 0.45 * p.open)), on * (1.0 - 0.5 * p.land.z));
+          }
+          float day = dot(n, l), shade = p.lit, open = mix(p.kind == GROUND ? 0.85 : 0.22, 1.0, p.open) * deep;
+          vec3 light = sunny * shade * max(day, 0.0) * mix(1.0, deep, 0.5) + sky(n) * open * 0.70;
+          vec3 c = flesh * light;
+          if (p.kind == GROUND) c += flesh * vec3(0.34, 0.29, 0.17);
+          c += through * p.thin * (sunny * shade * 0.62 * max(-day, 0.0) + sunny * shade * 0.10 * max(day, 0.0) + sky(-n) * open * 0.26);
+          float side = 1.0 - max(dot(n, p.v), 0.0), film_ = side * side * side * side * side;
+          if (axis_(p.kind) && !woody(p.kind)) c += vec3(0.75, 0.85, 0.45) * pow(side, 3.0) * (0.25 + shade * 0.5) * open * 0.45;
+          if (p.kind == MOSS) c += vec3(0.5, 0.65, 0.12) * pow(side, 2.0) * p.at.y * open * 0.25;
+          vec3 h = normalize(l + p.v);
+          float a = gloss * gloss, a2 = a * a, nh = max(dot(n, h), 0.0), d = nh * nh * (a2 - 1.0) + 1.0;
+          float mirror = (0.04 + 0.96 * pow(1.0 - max(dot(p.v, h), 0.0), 5.0)) * a2 / (d * d) * 0.25 / max(a + (1.0 - a) * max(dot(n, p.v), 0.1), 0.1);
+          c += sunny * shade * max(day, 0.0) * min(mirror, 6.0) * shine;
+          c += sky(reflect(-p.v, n)) * (0.035 + 0.5 * film_ * (1.0 - gloss)) * shine * open;
+          return film(c);
+        }
+        """)
+}

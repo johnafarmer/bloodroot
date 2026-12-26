@@ -1,0 +1,61 @@
+// What of the plant lies under a finger.
+namespace view
+
+/// A finger is no needle: whatever lies within so much of its line counts as touched, and the nearest to the eye of that is meant.
+const FINGER: f32 = 0.05
+
+@derive(Copy)
+struct Pick {
+    /// On the ground for a field, and else on the plant.
+    at: [f32; 3]
+    axis: u32
+    sap: f32
+    /// How far beside the line it lies, in halves of the picture's height.
+    off: f32
+}
+
+fn Pick.root() -> Pick { Pick { at: [0.0, 0.0, 0.0], axis: 0, sap: 0.0, off: 0.0 } }
+
+/// The place of the plant, leaves too, that is nearest to a point of the picture and born by `grown`.
+fn pick(p: growth.Plant, c: Camera, x: f32, y: f32, grown: f32) -> Pick {
+    let ray = c.ray(x, y)
+    let best = Pick.root()
+    let least = std.f32.MAX
+    for i in 0..p.axes.len() {
+        let axis = p.axes[i]
+        for k in 0..axis.count {
+            let s = p.samples[(axis.first + k).to_u64()]
+            if s.birth > grown { break }
+            best.nearer(mut least, c, ray, s.at, s.radius, i.to_u32(), axis.base + axis.step * k.to_f32())
+        }
+    }
+    for i in 0..p.organs.len() {
+        let o = p.organs[i]
+        let part = std.num.clamp((grown - o.birth) / o.span, 0.0, 1.0)
+        if part <= 0.0 { continue }
+        let foot = growth.add(p.at(o.axis, o.sap).at, o.off)
+        for t in [0.5f32, 0.9] { best.nearer(mut least, c, ray, growth.along(foot, o.toward, o.size * part * t), o.size * 0.25 * part, o.axis, o.sap) }
+    }
+    for i in 0..p.hull.places.len() {
+        let h = p.hull.places[i]
+        best.nearer(mut least, c, ray, [h[0], h[1], h[2]], 0.03, 0, h[3])
+    }
+    best
+}
+
+fn Pick.nearer(mut best: Pick, mut least: f32, c: Camera, ray: [f32; 3], place: [f32; 3], thick: f32, axis: u32, sap: f32) {
+    let to = growth.sub(place, c.at)
+    let deep = growth.dot(to, ray)
+    if deep <= 0.0 { return }
+    let off = std.num.max(growth.length(growth.flat(to, ray)) - thick, 0.0) / (deep * c.open)
+    let far = std.num.max(off - FINGER, 0.0) + deep * 0.004
+    if far >= least { return }
+    least = far
+    best = Pick { at: place, axis, sap, off }
+}
+
+/// Where the line of a point meets the ground of a field. Above the horizon it is the end of the field, and `off` says how far above.
+fn pick_ground(c: Camera, x: f32, y: f32, grown: f32) -> Pick {
+    let edge = c.horizon()
+    Pick { at: ground_met(c.at, c.ray(x, std.num.min(y, edge - 0.02)), grown), axis: 0, sap: 0.0, off: std.num.max(y - edge, 0.0) }
+}

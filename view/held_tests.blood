@@ -1,0 +1,15 @@
+namespace view
+
+test "pixel art waits for the next drawing" {
+    assert held_moment(0.5, medium.PIXEL.to_f32(), false) == 0.5
+    assert held_moment(0.507, medium.PIXEL.to_f32(), false) == 0.5
+    assert held_moment(0.5078125, medium.PIXEL.to_f32(), false) == 0.5078125
+    assert held_moment(1.0, medium.PIXEL.to_f32(), false) == 1.0
+}
+
+test "living, storybook and seams grow between held drawings" {
+    let moment: f32 = 0.504
+    assert held_moment(moment, 0.0, false) == moment
+    assert held_moment(moment, 1.0, false) == moment
+    assert held_moment(moment, medium.PIXEL.to_f32(), true) == moment
+}

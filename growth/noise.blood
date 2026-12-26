@@ -1,0 +1,31 @@
+namespace growth
+
+@overflow(wrap)
+fn lot(x: i32, y: i32, z: i32) -> f32 {
+    let h = x.to_u32() * 374761393 + y.to_u32() * 668265263 + z.to_u32() * 2147483647
+    h = (h ^ h >> 13) * 1274126177
+    ((h ^ h >> 16) & 65535).to_f32() / 65535.0
+}
+
+@inline(never)
+/// Smooth chance in space, 0 to 1, that changes over about one unit.
+pub fn noise(p: [f32; 3]) -> f32 {
+    let cell: [i32; 3] = [0, 0, 0]
+    let t: [f32; 3] = [0.0, 0.0, 0.0]
+    for k in 0..3 {
+        let low = std.f32.floor(p[k])
+        cell[k] = low.to_i32()
+        t[k] = std.f32.smoothstep(0.0, 1.0, p[k] - low)
+    }
+    let sum: f32 = 0.0
+    for i: i32 in 0..8 {
+        let step = [i & 1, i >> 1 & 1, i >> 2]
+        let part: f32 = 1.0
+        for k in 0..3 { part *= if step[k] == 1 { t[k] } else { 1.0 - t[k] } }
+        sum += part * lot(cell[0] + step[0], cell[1] + step[1], cell[2] + step[2])
+    }
+    sum
+}
+
+/// 1 along winding ridges and 0 in the hollows between them.
+pub fn ridge(p: [f32; 3]) -> f32 { 1.0 - std.f32.abs(noise(p) * 2.0 - 1.0) }

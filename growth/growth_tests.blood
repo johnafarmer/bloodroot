@@ -1,0 +1,110 @@
+namespace growth
+
+fn sample(x: f32, y: f32) -> Sample { Sample { at: [x, y, 0.0], birth: y, side: [0.0, 0.0, 1.0], radius: 0.1, flex: 0.0, swell: 0.1, open: 1.0, lean: 0.0 } }
+
+/// A stem of length 4 with a shoot that leaves it at 1 and is 2 long.
+fn fork() -> Plant {
+    let p = Plant.new()
+    p.axes.push(Axis { kind: STEM, parent: NONE, joint: 0.0, first: 0, count: 3, base: 0.0, step: 2.0, search: 0.0, coil: 0.0, curl: 0.0 })
+    p.axes.push(Axis { kind: STEM, parent: 0, joint: 1.0, first: 3, count: 2, base: 1.0, step: 2.0, search: 0.0, coil: 0.0, curl: 0.0 })
+    for s in [sample(0.0, 0.0), sample(0.0, 2.0), sample(0.0, 4.0), sample(0.0, 1.0), sample(2.0, 1.0)] { p.samples.push(s) }
+    p
+}
+
+test "the way to a place goes through the joint" {
+    let w = fork().ways(1, 2.0)
+    assert w[1].to(3.0) == 1.0
+    // One back to the joint, three up the stem.
+    assert w[0].to(4.0) == 4.0
+    assert w[0].to(0.0) == 2.0
+}
+
+test "a shoot nobody went through is reached from its parent" {
+    let w = fork().ways(0, 4.0)
+    assert w[1].to(3.0) == 5.0
+}
+
+test "a seed always gives the same chances" {
+    let a = Chance.of(7)
+    let b = Chance.of(7)
+    for _ in 0..100 {
+        let x = a.part()
+        assert x == b.part()
+        assert x >= 0.0 && x < 1.0
+    }
+}
+
+test "a place between samples carries their place birth and flex" {
+    let p = fork()
+    p.samples[1].flex = 0.4
+    let at = p.at(0, 0.5)
+    assert at.at == [0.0, 0.5, 0.0]
+    assert at.birth == 0.5
+    assert at.flex == 0.1
+    assert at.side == [0.0, 0.0, 1.0]
+}
+
+fn sound_ways(p: Plant, sites: [(u32, f32)]) {
+    let distances: Vec<Vec<f32>> = []
+    for site in sites {
+        let ways = p.ways(site.0, site.1)
+        assert ways.len() == p.axes.len()
+        assert ways[site.0.to_u64()].to(site.1) == 0.0
+        for w in ways { assert std.f32.is_finite(w.enter) && std.f32.is_finite(w.cost) && w.cost >= 0.0 }
+        distances.push([ways[to.0.to_u64()].to(to.1) for to in sites])
+    }
+    for i in 0..sites.len() {
+        for j in 0..sites.len() {
+            let from = distances[i][j]
+            assert std.f32.is_finite(from) && from >= 0.0
+            assert std.f32.abs(from - distances[j][i]) < 0.0001
+            for k in 0..sites.len() {
+                assert from <= distances[i][k] + distances[k][j] + 0.0001
+            }
+        }
+    }
+}
+
+test "two roots meet through the ground" {
+    let p = fork()
+    p.axes.push(Axis { kind: STEM, parent: NONE, joint: 0.0, first: 5, count: 2, base: 0.0, step: 4.0, search: 0.0, coil: 0.0, curl: 0.0 })
+    p.axes.push(Axis { kind: STEM, parent: 2, joint: 2.5, first: 7, count: 2, base: 2.5, step: 1.0, search: 0.0, coil: 0.0, curl: 0.0 })
+    for s in [sample(5.0, 0.0), sample(5.0, 4.0), sample(5.0, 2.5), sample(6.0, 2.5)] { p.samples.push(s) }
+    let from = p.ways(1, 2.0)
+    assert from[2].to(0.0) == 2.0
+    assert from[2].to(1.5) == 3.5
+    assert from[3].to(3.25) == 5.25
+    assert p.ways(3, 3.25)[1].to(2.0) == 5.25
+    sound_ways(p, [(0, 0.0), (0, 4.0), (1, 1.0), (1, 2.0), (2, 0.0), (2, 1.5), (3, 2.5), (3, 3.25)])
+}
+
+test "ways on grown plants are symmetric and going around is no shorter" {
+    for subject in [VINE, STUMP] {
+        for seed in [1u32, 7] {
+            let p = grow(subject, seed)
+            let sites: Vec<(u32, f32)> = []
+            for i in [0u64, 3, p.axes.len() / 2, p.axes.len() - 1] {
+                let a = p.axes[i]
+                sites.push((i.to_u32(), a.base))
+                sites.push((i.to_u32(), mix(a.base, a.end(), 0.4)))
+                sites.push((i.to_u32(), a.end()))
+            }
+            sound_ways(p, sites)
+        }
+    }
+}
+
+test "a flush starts fast slows and gathers speed again" {
+    let (from, until) = (0.2f32, 0.85f32)
+    for many in [1u32, 3, 5] {
+        assert std.f32.abs(flush(from, until, many.to_f32(), 0.0) - from) < 0.0001
+        assert std.f32.abs(flush(from, until, many.to_f32(), 1.0) - until) < 0.0001
+        for i in 0..many {
+            let t: [f32; 5] = [0.0; 5]
+            for j in 0..5 { t[j] = flush(from, until, many.to_f32(), (i.to_f32() + j.to_f32() / 4.0) / many.to_f32()) }
+            assert t[1] > t[0] && t[3] > t[2] && t[4] > t[3]
+            assert t[2] - t[1] > 2.0 * (t[1] - t[0])
+            assert t[3] - t[2] > 2.0 * (t[4] - t[3])
+        }
+    }
+}

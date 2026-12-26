@@ -1,0 +1,163 @@
+// How a stem finds its way: free into the air, or round something that holds it.
+namespace growth
+
+/// The part of a shoot that says how it grows. Its place and its first flex come from its parent.
+pub struct Shoot {
+    pub kind: u32
+    pub parent: u32
+    pub joint: f32
+    /// Where it stands if it has no parent. With one it sits in the middle of it, unless this says where on its skin.
+    pub stand: [f32; 3]
+    pub toward: [f32; 3]
+    pub long: f32
+    pub many: u32
+    /// Thickness at its foot and at its tip.
+    pub thick: f32
+    pub thin: f32
+    /// When its tip sets out and when it arrives, and in how many flushes.
+    pub from: f32
+    pub until: f32
+    pub flushes: f32
+    /// How strongly it turns up at its foot and at its tip. Below 0 it hangs.
+    pub rise: f32
+    pub droop: f32
+    pub wander: f32
+    pub search: f32
+    /// How far its tip gives way to the wind.
+    pub give: f32
+}
+
+pub const SHOOT: Shoot = Shoot {
+    kind: STEM, parent: NONE, joint: 0.0, stand: [0.0, 0.0, 0.0], toward: [0.0, 1.0, 0.0], long: 1.0, many: 40, thick: 0.012, thin: 0.005, from: 0.0, until: 1.0, flushes: 3.0, rise: 0.0, droop: 0.0, wander: 0.0,
+    search: 0.0, give: 0.3,
+}
+
+/// The moment at which a part `u` of the way is done. Growth comes in flushes with rests between them, and starts at once.
+pub fn flush(from: f32, until: f32, many: f32, u: f32) -> f32 {
+    let turns = std.f32.TAU * many
+    from + (until - from) * (u - 0.82 * std.f32.sin(turns * u) / turns)
+}
+
+/// A direction square to `d`.
+pub fn square(d: [f32; 3]) -> [f32; 3] { unit(cross(d, if std.f32.abs(d[1]) > 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] })) }
+
+@inline(never)
+/// `a` and `b` are square to each other. This is what lies between them, by an angle from `a`.
+pub fn around(a: [f32; 3], b: [f32; 3], turn: f32) -> [f32; 3] { add(scale(a, std.f32.cos(turn)), scale(b, std.f32.sin(turn))) }
+
+fn Plant.begin(mut p: Plant, kind: u32, parent: u32, joint: f32, step: f32) -> u32 {
+    let first = p.samples.len().to_u32()
+    p.axes.push(Axis { kind, parent, joint, first, count: 0, base: joint, step, search: 0.0, coil: 0.0, curl: 0.0 })
+    p.axes.len().to_u32() - 1
+}
+
+@inline(never)
+/// One more sample at the end of the newest axis.
+fn Plant.lay(mut p: Plant, s: Sample) {
+    p.samples.push(s)
+    let i = p.axes.len() - 1
+    p.axes[i].count += 1
+}
+
+fn Plant.foot(p: Plant, s: Shoot) -> Sample {
+    if s.parent != NONE {
+        let on = p.at(s.parent, s.joint)
+        return Sample { at: if length(s.stand) > 0.0 { s.stand } else { on.at }, ..on }
+    }
+    Sample { at: s.stand, birth: s.from, side: [1.0, 0.0, 0.0], radius: 0.0, flex: 0.0, swell: 0.3, open: 1.0, lean: 0.0 }
+}
+
+/// A free shoot.
+pub fn Plant.shoot(mut p: Plant, mut c: Chance, s: Shoot) -> u32 {
+    let step = s.long / (s.many - 1).to_f32()
+    let foot = p.foot(s)
+    let axis = p.begin(s.kind, s.parent, s.joint, step)
+    p.axes[axis.to_u64()].search = s.search
+    let at = foot.at
+    let to = unit(s.toward)
+    let side = square(to)
+    let from = std.num.max(s.from, foot.birth)
+    let (a, b) = (c.between(0.0, 6.0), c.between(0.0, 6.0))
+    for i in 0..s.many {
+        let u = i.to_f32() / (s.many - 1).to_f32()
+        side = unit(flat(side, to))
+        let lean = std.f32.atan2(to[2], to[0])
+        // Dead wood is knotty, and its end has snapped off.
+        let knots = if s.kind == WOOD { (1.0 + 0.14 * std.f32.sin(u * 41.0 + a) * std.f32.sin(u * 17.0 + b)) * (if i == s.many - 1 { 0.3 } else { 1.0 }) } else { 1.0 }
+        p.lay(Sample {
+            at, birth: flush(from, s.until, s.flushes, u), side, radius: mix(s.thick, s.thin, u) * knots, flex: foot.flex + s.give * u * std.f32.sqrt(u), swell: 0.35, open: 1.0, lean,
+        })
+        at = along(at, to, step)
+        let pull = mix(s.rise, s.droop, u)
+        let sway = [std.f32.sin(u * 7.0 + a) * s.wander, pull, std.f32.sin(u * 6.0 + b) * s.wander]
+        to = unit(along(to, sway, step))
+    }
+    axis
+}
+
+/// A seedling breaks the ground bent over like a hook, straightens as it rises, and lifts its two seed leaves up into the light. More may climb on from its end.
+pub fn Plant.sprout(mut p: Plant, mut c: Chance, stand: [f32; 3], toward: [f32; 3], long: f32, size: f32, birth: f32) -> u32 {
+    let axis = p.shoot(mut c, Shoot { stand, toward, long, many: 22, thick: 0.027, thin: 0.020, from: birth, until: birth + 0.095, flushes: 1.0, rise: 1.0, give: 0.02, ..SHOOT })
+    p.axes[axis.to_u64()].curl = 0.19
+    let end = p.axes[axis.to_u64()].end()
+    let out = unit([toward[0], 0.0, toward[2]])
+    for i in p.axes[axis.to_u64()].first..p.samples.len().to_u32() { p.samples[i.to_u64()].side = cross(out, [0.0, 1.0, 0.0]) }
+    for way in [1.0f32, -1.0] { p.leaf(mut c, axis, end, unit(add(cross(out, [0.0, way, 0.0]), [0.0, 0.0, 0.35])), size, size * 0.25, 0.0, birth, 0.13) }
+    axis
+}
+
+/// A shoot that winds round another axis, from sap distance `low` on it to `high`, which may lie past its end. `s.long` and its directions do not count.
+pub fn Plant.climb(mut p: Plant, s: Shoot, hold: u32, low: f32, high: f32, start: f32, turns: f32) -> u32 {
+    let step: f32 = 0.02
+    let foot = p.foot(s)
+    let axis = p.begin(s.kind, s.parent, s.joint, step)
+    p.axes[axis.to_u64()].search = s.search
+    let from = std.num.max(s.from, foot.birth)
+    let h = p.axes[hold.to_u64()]
+    let end = h.base + h.step * (h.count - 1).to_f32()
+    let u: f32 = 0.0
+    let side = foot.side
+    let to: [f32; 3] = [0.0, 1.0, 0.0]
+    // One place is worked out ahead, so that every sample knows where the next one lies.
+    let at = foot.at
+    let lean: f32 = 0.0
+    while u < 1.0 {
+        let next = u
+        let place = at
+        let out = lean
+        while next < 1.0 && length(sub(place, at)) < step {
+            next += 0.0004
+            let sap = mix(low, high, next)
+            let on = p.at(hold, sap)
+            let up = p.heading(hold, sap)
+            let turn = start + std.f32.TAU * turns * next + 0.35 * std.f32.sin(next * 11.0 + start)
+            let radial = around(on.side, cross(up, on.side), turn)
+            // It lies on the bark, stands off a little here and there, and leaves the end of its hold as it was going.
+            let far_ = std.num.max(sap - end, 0.0)
+            let off = on.radius + s.thick * 0.8 + 0.012 * (1.0 + std.f32.sin(next * 23.0 + start * 3.0)) + far_ * 0.35
+            let there = along(along(on.at, up, far_), radial, off)
+            place = blend([foot.at[0], mix(foot.at[1], there[1], std.num.min(next * 25.0, 1.0)), foot.at[2]], there, std.f32.smoothstep(0.0, 0.10, next))
+            out = std.f32.atan2(radial[2], radial[0])
+        }
+        to = unit(sub(place, at))
+        side = unit(flat(side, to))
+        p.lay(Sample {
+            at, birth: flush(from, s.until, s.flushes, u), side, radius: mix(s.thick, s.thin, u), flex: foot.flex + s.give * u * u * u, swell: 0.35, open: 1.0, lean: out,
+        })
+        u = next
+        at = place
+        lean = out
+    }
+    axis
+}
+
+/// Which way an axis goes at a sap distance.
+pub fn Plant.heading(p: Plant, axis: u32, sap: f32) -> [f32; 3] {
+    let a = p.axes[axis.to_u64()]
+    let i = std.num.min(std.f32.clamp((sap - a.base) / a.step, 0.0, 100000.0).to_u32(), a.count - 2)
+    let k = (a.first + i).to_u64()
+    unit(sub(p.samples[k + 1].at, p.samples[k].at))
+}
+
+/// The sap distance of the last sample.
+pub fn Axis.end(a: Axis) -> f32 { a.base + a.step * (a.count - 1).to_f32() }

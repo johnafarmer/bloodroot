@@ -1,0 +1,71 @@
+namespace view
+
+@derive(Copy)
+struct Camera {
+    at: [f32; 3]
+    right: [f32; 3]
+    up: [f32; 3]
+    ahead: [f32; 3]
+    /// Half the height of the picture, one unit away.
+    open: f32
+    shape: f32
+    /// Where in the picture it looks, -1 to 1 both ways.
+    middle: [f32; 2]
+}
+
+fn Camera.toward(at: [f32; 3], to: [f32; 3], open: f32, shape: f32, middle: [f32; 2]) -> Camera {
+    let ahead = growth.unit(growth.sub(to, at))
+    let right = growth.unit(growth.cross(ahead, [0.0, 1.0, 0.0]))
+    Camera { at, right, up: growth.cross(right, ahead), ahead, open, shape, middle }
+}
+
+/// Column after column, for depths from 0.05 to 60.
+fn Camera.lens(c: Camera) -> [f32; 16] {
+    let near: f32 = 0.05
+    let far: f32 = 60.0
+    let x = growth.add(growth.scale(c.right, 1.0 / (c.open * c.shape)), growth.scale(c.ahead, c.middle[0]))
+    let y = growth.add(growth.scale(c.up, 1.0 / c.open), growth.scale(c.ahead, c.middle[1]))
+    let z = (far + near) / (far - near)
+    let w = -2.0 * far * near / (far - near)
+    let deep = growth.dot(c.ahead, c.at)
+    [
+        x[0], y[0], c.ahead[0] * z, c.ahead[0], x[1], y[1], c.ahead[1] * z, c.ahead[1], x[2], y[2], c.ahead[2] * z, c.ahead[2], -growth.dot(x, c.at), -growth.dot(y, c.at), w - deep * z, -deep,
+    ]
+}
+
+/// The direction of a point of the picture, both from -1 to 1 with up positive.
+fn Camera.ray(c: Camera, x: f32, y: f32) -> [f32; 3] {
+    growth.unit(growth.along(growth.along(c.ahead, c.right, (x - c.middle[0]) * c.open * c.shape), c.up, (y - c.middle[1]) * c.open))
+}
+
+/// Where in the picture a place is, and how far ahead.
+fn Camera.seen(c: Camera, place: [f32; 3]) -> [f32; 3] {
+    let v = growth.sub(place, c.at)
+    let deep = growth.dot(v, c.ahead)
+    [growth.dot(v, c.right) / (deep * c.open * c.shape) + c.middle[0], growth.dot(v, c.up) / (deep * c.open) + c.middle[1], deep]
+}
+
+/// How high in the picture the end of the world lies.
+fn Camera.horizon(c: Camera) -> f32 {
+    let level = std.f32.sqrt(std.num.max(1.0 - c.ahead[1] * c.ahead[1], 0.0001))
+    -c.ahead[1] / (level * c.open) + c.middle[1]
+}
+
+/// What an air has to know of it beside the horizon: the eye, to the right of the plant, up, and beyond it as it is seen, then how wide it is open, how far it looks down,
+/// and where in the picture it looks.
+fn Camera.stands(c: Camera) -> [f32; 7] {
+    let level = std.num.max(std.f32.sqrt(c.ahead[0] * c.ahead[0] + c.ahead[2] * c.ahead[2]), 0.0001)
+    let beyond = (c.at[0] * c.ahead[0] + c.at[2] * c.ahead[2]) / level
+    [growth.dot(c.at, c.right), c.at[1], beyond, c.open, std.f32.atan2(-c.ahead[1], level), c.middle[0], c.middle[1]]
+}
+
+/// A lens without a vanishing point, for the shade of the sun: it sees everything within `size` of `middle`.
+fn sun_lens(middle: [f32; 3], sun: [f32; 3], size: f32) -> [f32; 16] {
+    let right = growth.unit(growth.cross([0.0, 1.0, 0.0], sun))
+    let up = growth.cross(sun, right)
+    let k = 1.0 / size
+    [
+        right[0] * k, up[0] * k, -sun[0] * k, 0.0, right[1] * k, up[1] * k, -sun[1] * k, 0.0, right[2] * k, up[2] * k, -sun[2] * k, 0.0, -growth.dot(right, middle) * k,
+        -growth.dot(up, middle) * k, growth.dot(sun, middle) * k, 1.0,
+    ]
+}

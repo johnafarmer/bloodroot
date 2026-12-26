@@ -1,0 +1,128 @@
+// An old stump, grey and torn, comes back to life.
+namespace growth
+
+fn three(a: [f32; 4]) -> [f32; 3] { [a[0], a[1], a[2]] }
+
+// Ferns come out of the hollows between the roots: where, how far up, how long, when, and how many leaves.
+const NESTS: [[f32; 5]; 6] = [[2.60, 0.10, 0.78, 0.05, 7.0], [0.50, 0.10, 0.70, 0.12, 7.0], [1.86, 0.04, 0.36, 0.26, 5.0], [4.1, 0.14, 0.80, 0.10, 6.0], [5.4, 0.12, 0.66, 0.2, 6.0], [3.45, 0.42, 0.42, 0.34, 4.0]]
+
+// Young stems break out under the rim: where, how long, how thick, when, and when they arrive.
+const STEMS: [[f32; 5]; 10] = [
+    [2.95, 0.84, 0.013, 0.24, 0.80], [0.10, 0.76, 0.012, 0.30, 0.86], [3.55, 0.98, 0.013, 0.28, 0.84], [5.6, 0.94, 0.013, 0.34, 0.90], [4.6, 1.02, 0.014, 0.27, 0.88], [4.05, 0.60, 0.009, 0.42, 0.94],
+    [5.1, 0.62, 0.009, 0.46, 0.96], [6.0, 0.56, 0.010, 0.38, 0.93], [2.42, 0.26, 0.007, 0.44, 0.94], [0.78, 0.22, 0.007, 0.52, 0.99],
+]
+
+// Bloodroot, white and early: where, how far up, how tall, and when.
+const WHITE: [[f32; 4]; 6] = [[1.95, 0.16, 0.24, 0.40], [2.12, 0.20, 0.20, 0.47], [1.62, 0.10, 0.22, 0.52], [1.76, 0.17, 0.17, 0.58], [2.95, 0.12, 0.2, 0.55], [0.76, 0.20, 0.2, 0.62]]
+
+fn stump(seed: u32) -> Plant {
+    let c = Chance.of(seed)
+    let p = Plant.new()
+    let trunk = p.shoot(mut c, Shoot { kind: WOOD, long: 0.58, many: 9, thick: 0.22, thin: 0.20, from: ALWAYS, until: ALWAYS, give: 0.0, ..SHOOT })
+    p.stump_hull(mut c)
+    p.tufts(mut c)
+    p.litter(mut c, 30, 0.6, 0.95)
+    p.verge(mut Chance.of(seed ^ 24301), 130, 0.26)
+    for d in NESTS {
+        let k = p.hull.spot(d[0], d[1])
+        for i in 0..d[4].to_u32() {
+            let u = i.to_f32() / (d[4] - 1.0)
+            let (long, birth) = (d[2] * c.between(0.72, 1.1), d[3] + c.part() * 0.05 + i.to_f32() * 0.03)
+            p.frond(mut c, trunk, k, d[0] + (std.f32.fract(u * 2.6) - 0.5) * 2.4, long, birth, 0.40)
+        }
+    }
+    for d in STEMS {
+        let k = p.hull.spot(d[0], 0.64)
+        let (at, joint, out) = (three(p.hull.places[k]), p.hull.places[k][3], ahead(d[0]))
+        let s = Shoot {
+            parent: trunk, joint, stand: along(at, out, -0.012), toward: along([0.0, 0.8, 0.0], out, 0.8), long: d[1], many: 44, thick: d[2], thin: 0.004, from: d[3], until: d[4], flushes: 3.0, rise: 2.6, droop: -0.9,
+            wander: 1.3, search: 0.05, give: 0.2, ..SHOOT
+        }
+        let axis = p.branch(mut c, s, Dress { from: 0.10, to: 0.0, gap: 0.042, large: 0.22, small: 0.10, form: OAK, hands: 0.0, outward: 0.15 })
+        if d[1] < 0.7 { continue }
+        for i in 0..3 {
+            // Twigs, once a stem has some length.
+            let u = 0.34 + i.to_f32() * 0.17
+            let side = ahead(d[0] + (if i % 2 == 0 { 1.2 } else { -1.2 }) + c.between(-0.4, 0.4))
+            let _ = p.branch(mut c, Shoot { parent: axis, joint: joint + d[1] * u, stand: [0.0, 0.0, 0.0], toward: add(side, [0.0, 0.8, 0.0]), long: d[1] * 0.36, many: 20, thick: 0.006, until: std.num.min(d[4] + 0.06, 0.99), ..s }, Dress {
+                from: 0.05, to: 0.0, gap: 0.04, large: 0.17, small: 0.09, form: OAK, hands: 0.0, outward: 0.1
+            })
+        }
+    }
+    for d in WHITE { p.bloodroot(mut c, trunk, p.hull.spot(d[0], d[1]), d[2], d[3]) }
+    for i in 0..15 {
+        // They stand close together, the tallest in the middle, each leaning away from the others.
+        let (turn, part) = if i < 9 { (1.06 + c.between(-0.15, 0.15), c.between(0.10, 0.25)) } else { (2.30 + c.between(-0.13, 0.13), c.between(0.25, 0.40)) }
+        let k = p.hull.spot(turn, part)
+        let sap = p.hull.places[k][3]
+        let toward = unit(along([c.between(-0.15, 0.15), 1.0, 0.1], ahead(turn), 0.28))
+        p.hang(Organ {
+            kind: CAP, axis: trunk, sap, birth: 0.55 + 0.02 * i.to_f32(), span: 0.18, size: c.between(0.10, 0.18), toward, face: square(toward), off: sub(three(p.hull.places[k]), p.at(trunk, sap).at), seed: c.part(), form: 0.0,
+            open: 0.95,
+        })
+    }
+    p.settle()
+    p
+}
+
+/// Moss stands evenly on every place that it reaches, a tuft at a time.
+fn Plant.tufts(mut p: Plant, mut c: Chance) {
+    let wide = (p.hull.across + 1).to_u64()
+    for k in 0..p.hull.places.len() - wide {
+        let skin = p.hull.skins[k]
+        if skin[0] > 1.0 || skin[3] == HEAVES || k % wide == wide - 1 { continue }
+        let at = three(p.hull.places[k])
+        let (right, up) = (sub(three(p.hull.places[k + 1]), at), sub(three(p.hull.places[k + wide]), at))
+        if c.part() > length(cross(right, up)) * (if k < wide * 2 { 6000.0 } else { 2700.0 }) { continue }
+        let sap = p.hull.places[k][3]
+        let out = p.hull.out(k)
+        let off = sub(along(along(at, right, c.part()), up, c.part()), p.at(0, sap).at)
+        p.hang(Organ { kind: MOSS, axis: 0, sap, birth: skin[0] + 0.03 * c.part(), span: 0.09, size: c.between(0.018, 0.036), toward: out, face: square(out), off, seed: c.part(), form: skin[1], open: skin[2] })
+    }
+}
+
+/// The flower this is named for: a stem of its own, a white star with a golden heart, and one lobed leaf beside it.
+fn Plant.bloodroot(mut p: Plant, mut c: Chance, trunk: u32, k: u64, long: f32, birth: f32) {
+    let at = three(p.hull.places[k])
+    let out = unit([at[0], 0.0, at[2]])
+    let joint = p.hull.places[k][3]
+    let s = Shoot { parent: trunk, joint, stand: at, toward: along(out, [0.0, 1.0, 0.0], 0.8), long, many: 14, thick: 0.0065, thin: 0.005, from: birth, until: birth + 0.16, flushes: 1.0, rise: 5.0, give: 0.08, search: 0.02, ..SHOOT }
+    let stem = p.shoot(mut c, s)
+    let sap = p.axes[stem.to_u64()].end()
+    let toward = unit(add(p.heading(stem, sap), [0.0, 0.1, 0.45]))
+    let size = c.between(0.085, 0.11)
+    let o = Organ { kind: STAR, axis: stem, sap, birth: birth + 0.10, span: 0.24, size, toward, face: square(toward), off: [0.0, 0.0, 0.0], seed: 0.0, form: 0.0, open: 1.0 }
+    p.whorl(mut c, o, 5, 0.0, 0.004, 0.0, 0.03)
+    p.whorl(mut c, Organ { size: size * 0.92, form: 1.0, ..o }, 5, 0.62832, 0.004, 0.004, 0.03)
+    p.whorl(mut c, Organ { kind: HEART, size: size * 0.36, birth: birth + 0.2, span: 0.14, ..o }, 11, 0.0, 0.003, 0.003, 0.04)
+    let turn = c.between(-0.9, 0.9)
+    p.leaf(mut c, stem, joint + long * 0.1, unit([out[0] * std.f32.cos(turn) - out[2] * std.f32.sin(turn), 0.3, out[2] * std.f32.cos(turn) + out[0] * std.f32.sin(turn)]), size * 1.7, long * 0.5, PALMATE, birth + 0.05, 0.26)
+}
+
+/// One leaf of a fern, rolled up at first. It opens from its foot, and its leaflets as the roll lets go of them.
+fn Plant.frond(mut p: Plant, mut c: Chance, trunk: u32, k: u64, turn: f32, long: f32, birth: f32, takes: f32) {
+    let at = three(p.hull.places[k])
+    let sap = p.hull.places[k][3]
+    let many: u32 = 24
+    let step = long / (many - 1).to_f32()
+    let axis = p.begin(STEM, trunk, sap, step)
+    p.axes[axis.to_u64()].curl = 0.95
+    let out = ahead(turn)
+    let side = unit(cross(out, [0.0, 1.0, 0.0]))
+    let lean = c.between(0.10, 0.5)
+    let bow = c.between(1.1, 1.7)
+    for i in 0..many {
+        let u = i.to_f32() / (many - 1).to_f32()
+        let tilt = lean + bow * u * u
+        p.lay(Sample { at, birth: birth + takes * u, side, radius: mix(0.0095, 0.0025, u), flex: 0.12 * u, swell: 0.2, open: 1.0, lean: turn })
+        at = along(at, add(scale(out, std.f32.sin(tilt)), [0.0, std.f32.cos(tilt), 0.0]), step)
+        if i < 2 { continue }
+        for half in [-1.0f32, 1.0] {
+            let size = long * 0.33 * std.f32.pow(std.f32.sin(std.f32.PI * mix(0.16, 0.985, std.f32.pow(u, 0.8))), 0.8)
+            p.hang(Organ {
+                kind: LEAFLET, axis, sap: sap + step * i.to_f32(), birth: birth + takes * u - 0.13, span: 0.24, size, toward: scale(side, half), face: [0.0, 1.0, 0.0], off: [0.0, 0.0, 0.0], seed: c.part(), form: half,
+                open: 1.0,
+            })
+        }
+    }
+}

@@ -1,0 +1,110 @@
+// Text for the graphics card, written in Blood as `shade.Glsl"""..."""`. A hole takes a number, a few numbers, or more text.
+namespace shade
+
+pub struct Glsl {
+    text: str
+}
+
+/// What may stand in a hole.
+pub trait Hole {
+    fn write(v: Self, mut text: str)
+}
+
+@interpolator
+pub fn Glsl.begin(holes: u64, static_bytes: u64) -> Glsl {
+    let _ = holes + static_bytes
+    Glsl { text: "" }
+}
+
+pub fn Glsl.lit(mut g: Glsl, s: str) { g.text.push(s) }
+
+pub fn Glsl.val<T: Hole>(mut g: Glsl, v: T) { Hole.write(v, mut g.text) }
+
+pub fn Glsl.finish(move g: Glsl) -> str { g.text }
+
+impl Hole for str { fn write(v: str, mut text: str) { text.push(v) } }
+
+impl Hole for f32 { fn write(v: f32, mut text: str) { number(v, mut text) } }
+
+impl Hole for u32 {
+    fn write(v: u32, mut text: str) {
+        std.text.push_u64(mut text, v.to_u64())
+        text.push("u")
+    }
+}
+
+impl Hole for i32 { fn write(v: i32, mut text: str) { std.text.push_i64(mut text, v.to_i64()) } }
+
+impl Hole for bool { fn write(v: bool, mut text: str) { text.push(if v { "true" } else { "false" }) } }
+
+impl Hole for [f32; 2] { fn write(v: [f32; 2], mut text: str) { several("vec2(", v, mut text) } }
+
+impl Hole for [f32; 3] { fn write(v: [f32; 3], mut text: str) { several("vec3(", v, mut text) } }
+
+impl Hole for [f32; 4] { fn write(v: [f32; 4], mut text: str) { several("vec4(", v, mut text) } }
+
+fn several(open: str, v: [f32], mut text: str) {
+    text.push(open)
+    for i in 0..v.len() {
+        if i > 0 { text.push(", ") }
+        number(v[i], mut text)
+    }
+    text.push(")")
+}
+
+/// Writes a number so that the card reads the very same one. It always looks like a float.
+pub fn number(v: f32, mut text: str) {
+    if !std.f32.is_finite(v) {
+        text.push(if std.f32.is_nan(v) { "(0.0 / 0.0)" } else if v > 0.0 { "(1.0 / 0.0)" } else { "(-1.0 / 0.0)" })
+        return
+    }
+    if v < 0.0 { text.push("-") }
+    let x = std.f64.abs(v.to_f64())
+    if x == 0.0 {
+        text.push("0.0")
+        return
+    }
+    // x is brought between 1 and 10, and ten is counted.
+    let tens: i64 = 0
+    while x >= 10.0 {
+        x /= 10.0
+        tens += 1
+    }
+    while x < 1.0 {
+        x *= 10.0
+        tens -= 1
+    }
+    // As few figures as still say the same number.
+    let unit: u64 = 1
+    let figures = std.f64.round(x).to_u64()
+    while unit < 100000000 && scaled(figures, unit, tens) != std.f32.abs(v) {
+        unit *= 10
+        figures = std.f64.round(x * unit.to_f64()).to_u64()
+    }
+    std.text.push_u64(mut text, figures / unit)
+    text.push(".")
+    if unit == 1 { text.push("0") }
+    let rest = figures % unit
+    while unit >= 10 {
+        unit /= 10
+        std.text.push_u64(mut text, rest / unit % 10)
+    }
+    if tens != 0 {
+        text.push("e")
+        std.text.push_i64(mut text, tens)
+    }
+}
+
+fn scaled(figures: u64, unit: u64, tens: i64) -> f32 {
+    let x = figures.to_f64() / unit.to_f64()
+    let i = tens
+    while i > 0 {
+        x *= 10.0
+        i -= 1
+    }
+    while i < 0 {
+        x /= 10.0
+        i += 1
+    }
+    x.to_f32()
+}

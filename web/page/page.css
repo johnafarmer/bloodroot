@@ -1,0 +1,125 @@
+/* Bellota, "acorn" in Spanish, by Kemie Guaida and others. SIL Open Font License 1.1. */
+@font-face { font-family: Bellota; font-weight: 400; src: url(bellota-400.woff2) format("woff2") }
+@font-face { font-family: Bellota; font-weight: 700; src: url(bellota-700.woff2) format("woff2") }
+
+/* Night is the first look of the page. Letters are leaves in moonlight there, and ink in the morning. Below, where the ground is deep, everything is light in both. */
+:root {
+  color-scheme: light;
+  --side: max(1.1rem, env(safe-area-inset-left)); --light: #f4fde2; --sap: #d9f26a; --leaf: #8ed64c; --sleep: #a9cf87; --deep: #154a2b;
+  --ink: #0d3520; --word: linear-gradient(#0d3520, #0d3520); --round: #ecfbd2; --blade: #17502c; --other: #2c7237; --petal: #fffdf6; --edge: #cfe3b4;
+  --page: linear-gradient(#e6f6cc, #d3ecab 34%, #7fae4d 58%, #2c6a35); --low: #154a2b;
+}
+:root.night {
+  color-scheme: dark;
+  --light: #dcefbb; --leaf: #7cc14a; --sleep: #5f8f63; --deep: #061a14;
+  --ink: #cfe89a; --word: linear-gradient(165deg, #f1f9c8 12%, #bfe488 52%, #a3d67c); --round: #04120f; --blade: #a9d873; --other: #5f9f58; --petal: #f3f6ea; --edge: #a9c6b4;
+  --page: linear-gradient(#0c2b27, #143f35 32%, #0d2d22 46%, #10310f 74%, #071a10); --low: #051712;
+}
+* { box-sizing: border-box; margin: 0 }
+html, body { height: 100%; overflow: hidden }
+body { font: 400 1.0625rem/1.25 Bellota, "Trebuchet MS", sans-serif; color: var(--light); background: var(--page) fixed; user-select: none; -webkit-user-select: none }
+h1, legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+fieldset { border: 0; padding: 0; min-width: 0 }
+#sky, #plant { position: fixed; inset: 0; width: 100%; height: 100%; aspect-ratio: auto }
+#plant { touch-action: none; cursor: grab; padding: 4.6rem 0 15.6rem; outline: 0 }
+#plant:active { cursor: grabbing }
+input { font: inherit }
+label input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer }
+label { position: relative; cursor: pointer }
+
+/* The ground gets deeper toward the hand, whatever grows on it. */
+body::after { content: ""; position: fixed; inset: auto 0 0; height: 17.5rem; pointer-events: none; background: linear-gradient(color-mix(in srgb, var(--low) 0%, transparent), color-mix(in srgb, var(--low) 55%, transparent) 26%, color-mix(in srgb, var(--low) 86%, transparent) 55%, color-mix(in srgb, var(--low) 94%, transparent)) }
+#hint, #life, #mediums { z-index: 1 }
+#sky { opacity: 0; transition: opacity .4s }
+
+/* What grows. A runner creeps under the chosen one and puts out a leaf. */
+#subjects { position: fixed; left: calc(var(--side) - .5rem); top: max(.7rem, env(safe-area-inset-top)); display: flex; color: var(--ink); font-size: 1.5rem }
+#subjects label { min-height: 48px; padding: .55rem .5rem 0; border-radius: 1rem 0 1rem 0 }
+/* A trunk may stand behind these words, so they bring a little of the air along. */
+#subjects label::before, #wind::before, #source::before { content: ""; position: absolute; inset: .2rem -.1rem; z-index: -1; border-radius: 50%; background: radial-gradient(closest-side, var(--round), color-mix(in srgb, var(--round) 0%, transparent)); opacity: .62 }
+#subjects label { isolation: isolate }
+#wind, #source { isolation: isolate }
+#subjects span, #wind span, #source span { background: var(--word); background-clip: text; -webkit-background-clip: text; color: transparent }
+#subjects :checked + span { font-weight: 700 }
+#subjects label::after { content: ""; position: absolute; left: .4rem; right: -.1rem; bottom: -.1rem; height: 15px; background: var(--ink); clip-path: inset(0 100% 0 0); transition: clip-path .45s;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 70 15' preserveAspectRatio='none'%3E%3Cpath d='M1 9C12 4 20 5 31 8S51 11 62 7' fill='none' stroke='%23000' stroke-width='2.400' stroke-linecap='round'/%3E%3Cpath d='M58 8.500C58 3 63 0 69 1c0 6-5 9-11 7.500zM30 8c1 4-2 6-6 6 0-4 2-6 6-6z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat }
+#subjects label:has(:checked)::after { clip-path: inset(-2px) }
+
+/* The wind leans on some grass. */
+#wind { position: fixed; right: calc(var(--side) + 48px); top: max(.7rem, env(safe-area-inset-top)); display: flex; align-items: end; gap: .3rem; height: 48px; padding-bottom: .35rem; color: var(--ink); font-size: 1.15rem; touch-action: none; border-radius: 1rem 0 1rem 0 }
+#wind svg { width: 84px; height: 42px; overflow: visible; filter: drop-shadow(0 0 3px var(--round)); pointer-events: none }
+#wind path { fill: var(--blade) }
+#wind path:nth-child(2n) { fill: var(--other) }
+
+/* Day or night: a flower that opens, or a moon that has come up. */
+#light { position: fixed; right: calc(var(--side) - .5rem); top: max(.7rem, env(safe-area-inset-top)); width: 48px; height: 48px; padding: 5px; border: 0; background: none; cursor: pointer; border-radius: 1rem 0 1rem 0 }
+#light svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 3px var(--round)) }
+#light path, #light circle { transition: transform .6s cubic-bezier(.3, 1.5, .5, 1), opacity .4s }
+#light .petals { transition: transform .6s cubic-bezier(.3, 1.5, .5, 1), opacity .4s }
+.petals path { fill: var(--petal); stroke: #4d8a4c; stroke-width: 1.2 }
+#light .heart { fill: #f7b92a; stroke: #b87708; stroke-width: 1 }
+.moon { fill: #f1f6cd }
+.star { fill: #d9f26a }
+.night #light .petals { transform: scale(.1) rotate(-60deg); opacity: 0 }
+.night #light .heart, :root:not(.night) #light :is(.moon, .star) { transform: scale(.2); opacity: 0 }
+
+/* Where all of this comes from: a quiet word under the moon, and beside the wind where there is room. */
+#source { position: fixed; right: calc(var(--side) - .5rem); top: calc(max(.7rem, env(safe-area-inset-top)) + 48px); display: flex; align-items: center; height: 44px; padding: 0 .5rem; font-size: 1.0625rem; color: var(--ink); text-decoration: none; border-radius: 1rem 0 1rem 0 }
+#source span { padding-bottom: .1rem; border-bottom: 1px solid color-mix(in srgb, var(--ink) 55%, transparent) }
+#source::before { opacity: .8 }
+#source:hover span { border-color: var(--ink) }
+
+/* The low ground: a runner that creeps along as the plant grows, and three leaves to touch it with. */
+#hint { position: fixed; inset: auto 1.1rem 11.7rem; text-align: center; text-wrap: balance; font-size: 1.125rem; text-shadow: 0 0 .5rem var(--deep), 0 0 .2rem var(--deep); pointer-events: none; transition: opacity .5s }
+#hint.done { opacity: 0 }
+#life { position: fixed; inset: auto 0 6.6rem; height: 68px; display: flex; align-items: center; padding-left: calc(var(--side) - .2rem) }
+#play { flex: none; width: 52px; height: 52px; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 50% }
+#play svg { display: block; width: 100%; height: 100% }
+#play .seed { fill: var(--sap) }
+#play .go, #play .stop { fill: var(--deep) }
+#play .stop, .playing #play .go { display: none }
+.playing #play .stop { display: inline }
+#sap { position: relative; flex: 1; height: 100%; margin-left: -4px; touch-action: none; cursor: ew-resize }
+#sap svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none }
+#sap input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none }
+.runner { fill: none; stroke-linecap: round }
+.asleep { stroke: var(--sleep); stroke-opacity: .5; stroke-width: 2.5 }
+.awake { stroke: var(--sap); stroke-width: 5 }
+/* By night the sap shines, and the flower with it. */
+.night .awake { filter: drop-shadow(0 0 5px #b9e85a99) }
+.shoot { fill: var(--sleep); opacity: .55; transform: scale(.3); transition: transform .5s cubic-bezier(.3, 1.9, .5, 1), opacity .3s }
+.shoot.out { fill: var(--leaf); opacity: 1; transform: none }
+.shoot:nth-child(3n).out { fill: color-mix(in srgb, var(--leaf), var(--sap) 50%) }
+.flower { filter: drop-shadow(0 2px 3px #06231799) }
+.night .flower { filter: drop-shadow(0 0 7px #e9f7c077) }
+.petal { fill: var(--petal); stroke: var(--edge); stroke-width: .5 }
+.eye { fill: #f7b92a; stroke: #d98f12 }
+
+#mediums { position: fixed; inset: auto 0 max(.7rem, env(safe-area-inset-bottom)); display: flex; justify-content: center; gap: .3rem }
+#mediums label { width: 6.6rem; height: 5.4rem; display: grid; justify-items: center; align-content: end; gap: .2rem; border-radius: 2rem 0 2rem 0 }
+#mediums svg { width: 44px; height: 44px; transform-origin: 20% 90%; transform: scale(.82); opacity: .82; transition: transform .4s cubic-bezier(.3, 1.8, .5, 1), opacity .3s }
+#mediums span { text-shadow: 0 0 .4rem var(--deep) }
+#mediums :checked ~ svg { transform: scale(1.2) rotate(-7deg); opacity: 1 }
+#mediums :checked ~ span { font-weight: 700 }
+
+:focus-visible { outline: 3px solid var(--sap); outline-offset: 2px }
+label:has(:focus-visible), #sap:has(:focus-visible) .flower { outline: 3px solid var(--sap); outline-offset: 2px }
+#subjects label:has(:focus-visible), #wind:has(:focus-visible), #source:focus-visible { outline-color: var(--ink) }
+#plant:focus-visible { outline: 3px solid var(--sap); outline-offset: -6px }
+
+/* Wide enough for one line of ground. */
+@media (min-width: 62rem), (max-height: 32rem) and (min-width: 40rem) {
+  #plant { padding: 2rem 4% 9.8rem }
+  body::after { height: 13rem }
+  #subjects { font-size: 1.9rem; left: 1.6rem }
+  #wind { right: 5rem; font-size: 1.3rem }
+  #light { right: 1.6rem }
+  #source { right: 14.4rem; top: calc(max(.7rem, env(safe-area-inset-top)) + 6px); height: 48px; font-size: 1.3rem }
+  #hint { bottom: 7.3rem; font-size: 1.25rem }
+  #life { inset: auto 24rem 1.3rem 0; padding-left: 1.7rem }
+  #mediums { inset: auto 1.4rem .9rem auto }
+  #mediums label { width: 7rem }
+}
+/* On a narrow phone the grass speaks for itself. */
+@media (max-width: 27rem) { #wind span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) } #wind svg { width: 72px } #subjects { font-size: 1.35rem } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important } }

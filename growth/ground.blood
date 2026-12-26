@@ -1,0 +1,72 @@
+// What a plant stands in: a low mound of soil that rises where something is about to break through it, with a little moss and last year's leaves.
+namespace growth
+
+/// Soil, and soil that swells without ever greening, where the hull says how much of it is sawn wood.
+pub const SOIL: f32 = -1.0
+const HEAVES: f32 = -2.0
+
+/// A place of a net of soil, `part` of the way from its ragged edge to `reach` from the middle.
+fn clod(turn: f32, part: f32, reach: f32, wide: f32, high: f32, seed: f32) -> [f32; 3] {
+    let way = ahead(turn)
+    let ragged = std.num.max(reach + 0.09, wide * (0.84 + 0.28 * noise([way[0] * 2.2 + seed, 0.0, way[2] * 2.2]) + 0.12 * noise([way[0] * 9.0, seed, way[2] * 9.0])))
+    let at = scale(way, mix(ragged, reach, part))
+    let lump = noise([at[0] * 13.0, seed, at[2] * 13.0]) + 0.5 * noise([at[0] * 34.0, seed, at[2] * 34.0])
+    // Its edge turns down, so that it lies on whatever is under it.
+    [at[0], high * std.f32.sqrt(std.f32.min(part * 3.0, 1.0)) - 0.06 + 0.022 * lump, at[2]]
+}
+
+/// A mound of its own, for a plant that has no stump. It rises at each of `sprouts`.
+fn Plant.mound(mut p: Plant, wide: f32, sprouts: [[f32; 3]], seed: f32) {
+    let hull = Hull { across: 96, long: 20, places: [], skins: [] }
+    for j in 0..=hull.long {
+        for i in 0..=hull.across {
+            let turn = (i % hull.across).to_f32() / hull.across.to_f32() * std.f32.TAU
+            let part = j.to_f32() / hull.long.to_f32()
+            let at = clod(turn, part, 0.0, wide, 0.055, seed)
+            let near_: f32 = 0.0
+            for s in sprouts { near_ += hill(length([at[0] - s[0], 0.0, at[2] - s[2]]), 0.05) }
+            // Where it only just gets to, tufts stand alone and never close.
+            let patch = noise([at[0] * 6.0, seed, at[2] * 6.0])
+            hull.places.push([at[0], at[1], at[2], length([at[0], 0.0, at[2]])])
+            hull.skins.push(if near_ > 0.1 { [-0.12, 0.045 * near_, 1.0, HEAVES] } else if patch > 0.5 { [std.num.max(0.95 - 3.0 * (patch - 0.5), 0.15), 0.12 * (patch - 0.5), 0.9, SOIL] } else { [2.0, 0.0, 0.8, SOIL] })
+        }
+    }
+    p.hull = hull
+}
+
+/// Leaves of other years, dry and curled, from `near_` to `far_` from the middle.
+fn Plant.litter(mut p: Plant, mut c: Chance, many: u32, near_: f32, far_: f32) {
+    for _ in 0..many {
+        let k = (c.part() * p.hull.across.to_f32()).to_u64()
+        let r = c.between(near_, far_)
+        // The place of the net that lies there.
+        while length([p.hull.places[k][0], 0.0, p.hull.places[k][2]]) > r && k + (p.hull.across + 1).to_u64() < p.hull.places.len() { k += (p.hull.across + 1).to_u64() }
+        let sap = p.hull.places[k][3]
+        let toward = unit(add(ahead(c.between(0.0, 6.28)), [0.0, c.between(-0.1, 0.15), 0.0]))
+        p.hang(Organ {
+            kind: LITTER, axis: 0, sap, birth: ALWAYS, span: 0.5, size: c.between(0.05, 0.095), toward, face: unit(flat([c.between(-0.3, 0.3), 1.0, c.between(-0.3, 0.3)], toward)),
+            off: sub(add(three(p.hull.places[k]), [0.0, 0.008, 0.0]), p.at(0, sap).at), seed: c.part(), form: if c.part() < 0.5 { -1.0 } else { 0.0 }, open: 0.9,
+        })
+    }
+}
+
+/// Grass where the soil ends, in tufts up to `high` that lean out over its edge and hide it. Some has always stood there and some comes up beside the plant.
+fn Plant.verge(mut p: Plant, mut c: Chance, many: u32, high: f32) {
+    for _ in 0..many {
+        // The first rows of the net are the edge.
+        let k = (c.part() * p.hull.across.to_f32()).to_u64() + c.between(0.0, 2.99).to_u64() * (p.hull.across + 1).to_u64()
+        let (edge, sap) = (three(p.hull.places[k]), p.hull.places[k][3])
+        let turn = std.f32.atan2(edge[2], edge[0])
+        let foot = add(scale([edge[0], 0.0, edge[2]], c.between(0.86, 0.99)), [0.0, std.num.min(edge[1], -0.02), 0.0])
+        let birth = if c.part() < 0.5 { ALWAYS } else { c.between(0.0, 0.7) }
+        let tall = c.between(0.55, 1.0)
+        for i in 0..6 {
+            let lean = turn + c.between(-1.5, 1.5)
+            let toward = unit(along([0.0, 1.0, 0.0], ahead(lean), c.between(0.1, 0.75)))
+            p.hang(Organ {
+                kind: GRASS, axis: 0, sap, birth: birth + 0.012 * i.to_f32(), span: 0.16, size: high * tall * c.between(0.4, 1.0), toward, face: unit(flat(ahead(lean), toward)),
+                off: sub(along(foot, ahead(c.between(0.0, 6.28)), c.between(0.0, 0.018)), p.at(0, sap).at), seed: c.part(), form: 0.0, open: 0.95,
+            })
+        }
+    }
+}

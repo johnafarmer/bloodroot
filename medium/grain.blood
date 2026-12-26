@@ -1,0 +1,73 @@
+// One small picture of chance that repeats without an edge. Every medium takes its roughness from it, so no program has to work noise out for itself.
+namespace medium
+
+const GRAIN_WIDE: u32 = 256
+
+@overflow(wrap)
+fn mixed(n: u32) -> u32 {
+    let a = (n ^ (n >> 15)) * 2246822519
+    let b = (a ^ (a >> 13)) * 3266489917
+    b ^ (b >> 16)
+}
+
+/// A number from 0 to 1 for a corner of a grid that begins again after `many`.
+fn corner(x: u32, y: u32, many: u32, salt: u32) -> f32 { mixed((y % many) * 256 + x % many + salt * 65536 + 1).to_f32() / 4294967296.0 }
+
+/// Smooth noise at a place from 0 to 1, with `many` hills across.
+fn hills(u: f32, v: f32, many: u32, salt: u32) -> f32 {
+    let x = u * many.to_f32()
+    let y = v * many.to_f32()
+    let i = x.to_u32()
+    let j = y.to_u32()
+    let s = std.f32.smoothstep(0.0, 1.0, x - i.to_f32())
+    let t = std.f32.smoothstep(0.0, 1.0, y - j.to_f32())
+    let low = std.f32.lerp(corner(i, j, many, salt), corner(i + 1, j, many, salt), s)
+    std.f32.lerp(low, std.f32.lerp(corner(i, j + 1, many, salt), corner(i + 1, j + 1, many, salt), s), t)
+}
+
+/// Hills on hills, spread out so that they use all of 0 to 1.
+fn cloud(u: f32, v: f32, many: u32, salt: u32) -> f32 {
+    let all = hills(u, v, many, salt) * 0.52 + hills(u, v, many * 2, salt + 1) * 0.26 + hills(u, v, many * 4, salt + 2) * 0.14 + hills(u, v, many * 8, salt + 3) * 0.08
+    std.f32.clamp((all - 0.5) * 1.7 + 0.5, 0.0, 1.0)
+}
+
+/// 0 on the walls between scattered cells, rising into each.
+fn cells(u: f32, v: f32, many: u32) -> f32 {
+    let x = u * many.to_f32()
+    let y = v * many.to_f32()
+    let first: f32 = 9.0
+    let second: f32 = 9.0
+    for a: u32 in 0..9 {
+        let i = x.to_u32() + many + a % 3 - 1
+        let j = y.to_u32() + many + a / 3 - 1
+        let dx = i.to_f32() - many.to_f32() + corner(i, j, many, 20) - x
+        let dy = j.to_f32() - many.to_f32() + corner(i, j, many, 21) - y
+        let d = std.f32.sqrt(dx * dx + dy * dy)
+        if d < first {
+            second = first
+            first = d
+        } else if d < second { second = d }
+    }
+    std.f32.min(second - first, 1.0)
+}
+
+/// Red and blue are two clouds, green is fine grain, and the last is walls between cells.
+fn grain(id: u32) needs { stage.Card } {
+    let points: Vec<u32> = Vec.with_capacity<u32>((GRAIN_WIDE * GRAIN_WIDE).to_u64())
+    for y in 0..GRAIN_WIDE {
+        for x in 0..GRAIN_WIDE {
+            let u = x.to_f32() / GRAIN_WIDE.to_f32()
+            let v = y.to_f32() / GRAIN_WIDE.to_f32()
+            let fine = hills(u, v, 64, 8) * 0.6 + hills(u, v, 128, 9) * 0.4
+            let point: u32 = 0
+            for c in [cells(u, v, 12), cloud(u, v, 5, 12), std.f32.clamp((fine - 0.5) * 1.5 + 0.5, 0.0, 1.0), cloud(u, v, 4, 0)] { point = point * 256 + (c * 255.0).to_u32() }
+            points.push(point)
+        }
+    }
+    stage.Card.picture(id, stage.RGBA8, stage.SMOOTH + stage.SIZES + stage.REPEAT, GRAIN_WIDE, GRAIN_WIDE, 0, 0)
+    stage.Card.texels(id, 0, 0, GRAIN_WIDE, GRAIN_WIDE, points)
+    let list = stage.List.new(4)
+    list.begin()
+    list.shrink(id)
+    list.run()
+}

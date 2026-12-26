@@ -1,0 +1,147 @@
+// Where to stand. The picture opens close to the first shoot and draws back as the plant fills it, by its life alone, so it scrubs both ways like everything else.
+namespace view
+
+/// Half the height of the picture, one unit away.
+const OPEN: f32 = 0.32
+const MOMENTS: u32 = 40
+/// How much of the last picture there is in every one before it: enough of the pole to see what the shoot will climb.
+const OLD: f32 = 0.24
+/// The drum it is fitted by is so much wider than its box, that the corners of the box fit too.
+const CORNERS: f32 = 1.16
+/// How much air stays round it, as a share of the room.
+const AIR: f32 = 0.04
+
+/// The part of the canvas a plant is fitted into, both ways as a share of it, and its middle from -1 to 1.
+@derive(Copy)
+struct Room {
+    x: f32
+    y: f32
+    wide: f32
+    high: f32
+}
+
+/// What there is to see: from `low` to `high`, and `round` as far as anything reaches out from the upright line through its middle.
+@derive(Copy)
+struct Sight {
+    middle: [f32; 3]
+    high: f32
+    round: f32
+}
+
+struct Views {
+    sights: Vec<Sight>
+    /// The middle of all of it and how far it reaches, for the shade of the sun.
+    middle: [f32; 3]
+    size: f32
+    /// How high it gets, and how far the soil under it reaches. Both are 0 for a field.
+    tall: f32
+    soil: f32
+}
+
+fn Views.of(p: growth.Plant) -> Views {
+    let raw: Vec<Sight> = []
+    let low = [0.0f32, 0.0, 0.0]
+    let high = [0.0f32, 0.0, 0.0]
+    for m in 0..=MOMENTS {
+        let now = m.to_f32() / MOMENTS.to_f32()
+        low = [-0.25, 0.0, -0.25]
+        high = [0.25, 0.6, 0.25]
+        for i in 0..p.samples.len() {
+            let s = p.samples[i]
+            if s.birth <= now && s.birth > growth.ALWAYS { widen(mut low, mut high, s.at, s.radius) }
+        }
+        for i in 0..p.organs.len() {
+            let o = p.organs[i]
+            if o.birth + o.span * 0.4 <= now && o.birth > growth.ALWAYS {
+                let foot = growth.add(p.at(o.axis, o.sap).at, o.off)
+                widen(mut low, mut high, foot, 0.0)
+                widen(mut low, mut high, growth.along(foot, o.toward, o.size), 0.0)
+            }
+        }
+        // The soil and the stump are drawn from the first moment, so all of them is always there to see.
+        for i in 0..p.hull.places.len() {
+            let h = p.hull.places[i]
+            widen(mut low, mut high, [h[0], h[1], h[2]], 0.03)
+        }
+        low[1] = p.low[1]
+        if m == MOMENTS {
+            low = p.low
+            high = p.high
+        }
+        let half = growth.scale(growth.sub(high, low), 0.5)
+        raw.push(Sight { middle: growth.blend(low, high, 0.5), high: half[1], round: std.num.max(half[0], half[2]) * CORNERS })
+    }
+    // What was there before the story, a pole or a stump, stands partly in the picture from the beginning.
+    let whole = raw[raw.len() - 1]
+    for s in mut raw {
+        s.middle = growth.blend(s.middle, whole.middle, OLD)
+        s.high = growth.mix(s.high, whole.high, OLD)
+        s.round = growth.mix(s.round, whole.round, OLD)
+    }
+    // Every step looks at its neighbors, so the way back is one long breath and no jolt.
+    let sights: Vec<Sight> = []
+    let reach: i64 = 7
+    for m in 0..raw.len() {
+        let sum = Sight { middle: [0.0, 0.0, 0.0], high: 0.0, round: 0.0 }
+        let all: f32 = 0.0
+        for k in -reach..=reach {
+            let at = std.num.clamp(m.to_i64() + k + 2, 0, raw.len().to_i64() - 1).to_u64()
+            let part = (reach + 1 - std.i64.abs(k)).to_f32()
+            all += part
+            sum = Sight { middle: growth.along(sum.middle, raw[at].middle, part), high: sum.high + raw[at].high * part, round: sum.round + raw[at].round * part }
+        }
+        let k = 1.0 / all
+        sights.push(Sight { middle: growth.scale(sum.middle, k), high: sum.high * k, round: sum.round * k })
+    }
+    sights[raw.len() - 1] = raw[raw.len() - 1]
+    let soil: f32 = 0.0
+    for h in p.hull.places { soil = std.num.max(soil, std.f32.hypot(h[0], h[2])) }
+    Views { sights, middle: growth.blend(low, high, 0.5), size: growth.length(growth.sub(high, low)) * 0.5, tall: std.num.max(high[1], 0.0), soil }
+}
+
+fn widen(mut low: [f32; 3], mut high: [f32; 3], at: [f32; 3], by: f32) {
+    for i in 0..3 {
+        low[i] = std.num.min(low[i], at[i] - by)
+        high[i] = std.num.max(high[i], at[i] + by)
+    }
+}
+
+fn Views.sight(v: Views, grown: f32) -> Sight {
+    let place = std.num.clamp(grown, 0.0, 1.0) * MOMENTS.to_f32()
+    let i = std.num.min(place.to_u64(), MOMENTS.to_u64() - 1)
+    let t = place - i.to_f32()
+    let a = v.sights[i]
+    let b = v.sights[i + 1]
+    Sight { middle: growth.blend(a.middle, b.middle, t), high: growth.mix(a.high, b.high, t), round: growth.mix(a.round, b.round, t) }
+}
+
+/// Near enough to fill the room and far enough to see all of it, whichever way the canvas is longer and however it is turned.
+fn Views.camera(v: Views, grown: f32, yaw: f32, pitch: f32, shape: f32, room: Room) -> Camera {
+    let s = v.sight(grown)
+    let up = std.f32.sin(pitch)
+    let level = std.f32.cos(pitch)
+    let wide = OPEN * shape * room.wide * (1.0 - AIR)
+    let tall = OPEN * room.high * (1.0 - AIR)
+    // The rims of an upright drum round all of it: each point of them, beside, above and toward the eye.
+    let rims: Vec<[f32; 3]> = []
+    let away: f32 = 0.0
+    for i in 0..32 {
+        let turn = (i / 2).to_f32() * std.f32.PI / 8.0
+        let y = if i % 2 == 0 { s.high } else { -s.high }
+        let z = std.f32.cos(turn) * s.round
+        let q = [std.f32.sin(turn) * s.round, y * level - z * up, y * up + z * level]
+        away = std.num.max(away, q[2] + std.num.max(std.f32.abs(q[0]) / wide, std.f32.abs(q[1]) / tall))
+        rims.push(q)
+    }
+    let low: f32 = 1.0
+    let high: f32 = -1.0
+    for q in rims {
+        let y = q[1] / ((away - q[2]) * OPEN)
+        low = std.num.min(low, y)
+        high = std.num.max(high, y)
+    }
+    // The same air above and below. What is wide and low does not float in the middle of a tall picture, though: it stands on the ground.
+    let spare = std.num.max(room.high * (1.0 - AIR) - (high - low) * 0.5, 0.0)
+    let at = growth.add(s.middle, [std.f32.sin(yaw) * level * away, up * away, std.f32.cos(yaw) * level * away])
+    Camera.toward(at, s.middle, OPEN, shape, [room.x, room.y - (low + high) * 0.5 - 0.6 * spare])
+}

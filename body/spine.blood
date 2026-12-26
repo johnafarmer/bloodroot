@@ -1,0 +1,120 @@
+// The samples of a plant lie in a picture. A corner knows its axis and its sap distance and looks up the rest, so nothing but the time ever changes.
+namespace body
+
+/// Points in one row of the picture. Three hold a sample, so a sample never breaks across a row.
+pub const ROW: u32 = 510
+
+// What its parts do, since text inside would travel to the card:
+// `show_` hands a finished corner on, and puts what is not there yet behind the lens.
+// `Spot.age` is the time since the tip came by, below 0 where nothing has grown yet.
+// `passed_at` says how far each front has gone past a place that lies `more` beyond a sap distance.
+// `tip_of` is the last sap distance of an axis that has been born. What unrolls is all there from the first.
+// `line_` is where the middle of an axis runs, at a place counted in samples: at rest, while its young tip searches, and once a tendril has drawn itself into
+// coils. Those turn one way as far as the middle and the other way after it, since neither end can spin.
+// `spot` adds all of that up. A frond stands there rolled up from the first and opens from its foot, stretching as it does. A tip has some body at once, and the
+// rest comes slowly behind it.
+pub fn spine() -> shade.Piece {
+    shade.piece("spine", [frame(), forces(), surface_out()], shade.Glsl"""
+        uniform sampler2D t0_spine;
+        uniform sampler2D t1_axes;
+        uniform sampler2D t2_ways;
+
+        void show_(vec3 at, vec3 passed, bool there) {
+          s_at = at;
+          s_passed = passed;
+          gl_Position = there ? (push[0].x > 0.5 ? sun_lens : eye_lens) * vec4(at, 1.0) : vec4(0.0, 0.0, 2.0, 1.0);
+        }
+
+        struct Spot {
+          vec3 at, along, side;
+          float radius;
+          float age;
+          float flex, open;
+        };
+
+        vec4 spine_(int sample_, int part) {
+          int k = sample_ * 3 + part;
+          return texelFetch(t0_spine, ivec2(k % int($ROW), k / int($ROW)), 0);
+        }
+
+        vec3 passed_at(int axis, float sap, float more) {
+          vec3 way;
+          for (int i = 0; i < 3; ++i) {
+            vec4 w = texelFetch(t2_ways, ivec2(axis, i), 0);
+            way[i] = w.y + abs(sap - w.x) + more;
+          }
+          return front.xyz - way;
+        }
+
+        float tip_of(int axis) {
+          vec4 a = texelFetch(t1_axes, ivec2(axis, 0), 0);
+          int low = int(a.x), high = low + int(a.y) - 1, first = low;
+          float now = time.x;
+          if (texelFetch(t1_axes, ivec2(axis, 1), 0).w > 0.0) now = now < spine_(low, 0).w ? now : 1e9;
+          if (spine_(high, 0).w <= now) return a.z + a.w * float(high - first);
+          if (spine_(low, 0).w > now) return a.z;
+          while (high - low > 1) {
+            int mid = (low + high) / 2;
+            if (spine_(mid, 0).w <= now) low = mid; else high = mid;
+          }
+          float from = spine_(low, 0).w, to = spine_(high, 0).w;
+          return a.z + a.w * (float(low - first) + (now - from) / max(to - from, 1e-6));
+        }
+
+        vec3 line_(vec4 a, vec4 b, float place) {
+          int i = int(a.x) + clamp(int(place), 0, int(a.y) - 2);
+          float f = place - float(i - int(a.x));
+          vec4 p0 = spine_(i, 0), p1 = spine_(i + 1, 0);
+          vec3 at = mix(p0.xyz, p1.xyz, f);
+          if (b.y > 0.0) {
+            float young = 1.0 - smoothstep(0.0, 0.12, time.x - mix(p0.w, p1.w, f)), lean = spine_(i, 2).w, round_ = time.x * 80.0 + float(int(a.x) % 7);
+            young *= young * b.y * smoothstep(0.0, 6.0, place);
+            at += young * vec3(cos(lean) + 0.7 * cos(round_), 0.35 * sin(round_ * 0.5), sin(lean) + 0.7 * sin(round_));
+          }
+          if (b.z > 0.0) {
+            float drawn = smoothstep(0.0, 0.14, time.x - spine_(int(a.x + a.y) - 1, 0).w), u = place / (a.y - 1.0);
+            float turn = 62.0 * drawn * min(u, 0.72 - u);
+            vec3 side = spine_(i, 1).xyz;
+            at += b.z * drawn * smoothstep(0.0, 0.12, u) * smoothstep(0.72, 0.6, u) * (side * cos(turn) + cross(p1.xyz - p0.xyz, side) / a.w * sin(turn));
+          }
+          return at;
+        }
+
+        Spot spot(int axis, float sap, vec3 passed) {
+          vec4 a = texelFetch(t1_axes, ivec2(axis, 0), 0), b = texelFetch(t1_axes, ivec2(axis, 1), 0);
+          float place = clamp((sap - a.z) / a.w, 0.0, a.y - 1.0);
+          int first = int(a.x), i = first + min(int(place), int(a.y) - 2);
+          float f = place - float(i - first);
+          vec4 p0 = spine_(i, 0), p1 = spine_(i + 1, 0), s0 = spine_(i, 1), s1 = spine_(i + 1, 1);
+          vec4 m = mix(spine_(i, 2), spine_(i + 1, 2), f);
+          Spot s;
+          s.side = normalize(mix(s0.xyz, s1.xyz, f));
+          s.age = time.x - mix(p0.w, p1.w, f);
+          if (b.w > 0.0) {
+            float born = time.x - spine_(first, 0).w, turn = 0.0;
+            s.at = spine_(first, 0).xyz;
+            vec4 q = spine_(first, 0);
+            for (int k = first; k <= i; ++k) {
+              vec4 next = spine_(k + 1, 0);
+              float shut = smoothstep(0.0, 0.10, q.w - time.x);
+              turn += shut * b.w * (0.6 + 0.8 * float(k - first) / a.y);
+              vec3 to = next.xyz - q.xyz;
+              s.along = cos(turn) * to + sin(turn) * cross(s.side, to);
+              s.at += s.along * (k == i ? f : 1.0) * mix(1.0, 0.34, shut) * smoothstep(0.0, 0.05, born);
+              q = next;
+            }
+            s.age = born;
+          } else {
+            s.at = line_(a, b, place);
+            s.along = b.y + b.z > 0.0 ? line_(a, b, min(place + 0.3, a.y - 1.0)) - line_(a, b, max(place - 0.3, 0.0)) : p1.xyz - p0.xyz;
+          }
+          s.along = normalize(s.along);
+          s.side = normalize(s.side - s.along * dot(s.side, s.along));
+          s.flex = m.x;
+          s.open = m.z;
+          s.radius = mix(s0.w, s1.w, f) * (0.28 * smoothstep(-0.0001, 0.012, s.age) + 0.72 * smoothstep(0.0, 1.0, s.age / max(m.y, 1e-5)));
+          s.at = moved(s.at, s.flex, passed);
+          return s;
+        }
+        """)
+}

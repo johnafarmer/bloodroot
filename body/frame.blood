@@ -1,0 +1,67 @@
+// What every program may know about this moment. SHAPE.md explains each number.
+namespace body
+
+/// So many changes of medium can be under way at once.
+pub const CHANGES: u32 = 3
+
+/// Where Blood puts each number, in words from the start of the block.
+@derive(Copy)
+pub struct Places {
+    pub lens: u32
+    pub sun_lens: u32
+    pub eye: u32
+    pub sun: u32
+    pub time: u32
+    pub wind: u32
+    pub touch: u32
+    pub front: u32
+    pub mediums: u32
+    pub screen: u32
+    pub origins: u32
+    pub words: u32
+}
+
+fn written() -> (shade.Block, Places) {
+    let b = shade.Block.new("B0_frame")
+    let lens = b.turn("eye_lens")
+    let sun_lens = b.turn("sun_lens")
+    let eye = b.four("eye")
+    let sun = b.four("sun")
+    let time = b.four("time")
+    let wind = b.four("wind")
+    let touch = b.four("touch")
+    let front = b.four("front")
+    let mediums = b.four("mediums")
+    let screen = b.four("screen_")
+    let origins = b.fours("origins", CHANGES)
+    let words = b.words
+    (b, Places { lens, sun_lens, eye, sun, time, wind, touch, front, mediums, screen, origins, words })
+}
+
+pub fn places() -> Places { written().1 }
+
+pub fn frame() -> shade.Piece {
+    let block = written().0.piece()
+    block.needs = []
+    shade.piece("frame", [block], shade.Glsl"""
+        // Which lens this draw looks through: 0 the eye's, 1 the sun's.
+        uniform vec4 push[1];
+        const int LIVING = 0, STORYBOOK = 1, PIXEL = 2;
+        """)
+}
+
+/// Which medium a place is in, from how far each front has gone past it.
+pub fn mediums() -> shade.Piece {
+    shade.piece("mediums", [frame()], shade.Glsl"""
+        /// The medium at a place, and in `seam` how near it lies to the newest front that has passed it: 1 on the front, 0 a seam's width behind.
+        int medium_at(vec3 passed, out float seam) {
+          float m = mediums.x;
+          seam = 0.0;
+          for (int i = 0; i < 3; ++i) if (passed[i] > 0.0) {
+            m = mediums[i + 1];
+            seam = max(1.0 - passed[i] / front.w, 0.0);
+          }
+          return int(m + 0.5);
+        }
+        """)
+}

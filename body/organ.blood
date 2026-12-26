@@ -1,0 +1,194 @@
+namespace body
+
+// A sheet has ACROSS by LONG cells. Threads and stalks are so thin that they do with fewer.
+pub const ACROSS: u32 = 8
+pub const LONG: u32 = 20
+const FINE_ACROSS: u32 = 4
+const FINE_LONG: u32 = 7
+
+/// One thing that hangs on a stem, as Body.make lays it down.
+fn hung() -> shade.Piece {
+    shade.piece("hung", [], shade.Glsl"""
+        layout(location = 0) in vec4 o_place;
+        layout(location = 1) in vec4 o_toward;
+        layout(location = 2) in vec4 o_face;
+        layout(location = 3) in vec4 o_off;
+        layout(location = 4) in vec4 o_more;
+        """)
+}
+
+// What its parts do, since text inside would travel to the card:
+// `open_` is how far it has unrolled and `size` how large it is now. `bend` is the angle its length starts with and the angle it turns by, `roll` how tightly it is
+// rolled up across, and `twist` how far it is wound round itself.
+// `arc` is how far that bend has got, ahead and up, and `tube` a round thing along it.
+// `petal` is half the width of a petal: narrow at its foot, widest past its middle, and round at its end with a small point.
+// `sheet` is any place of the whole thing. A mushroom runs up its foot, out along the gills, over the edge and up to the crown. A heart runs from its foot back
+// round a lobe and forward to the tip, and its veins fan out from the foot. Above 1.5 a leaf has five fingers, each a little shorter than the one before it, and
+// below 0 the round lobes of an oak. Between its veins a leaf swells a little, along the middle it is folded, and its edge waves.
+// `main` sets all of these by age. A bud rides on the tip of its stem until the tip has arrived, a young leaf stands along the stem rolled up from both sides like a
+// scroll, and a leaflet turns with its frond while that unrolls.
+/// Everything that hangs on a stem. All of it is one sheet that is rolled up, bent and opened, and what it is only says how far.
+fn organ() -> shade.Piece {
+    shade.piece("organ", [spine(), hung()], shade.Glsl"""
+        const int LEAF = 8, PETAL = 9, BUD = 10, HEART = 13, THREAD = 15, STAR = 16, CAP = 17, STALK = 32, LEAFLET = 33, LITTER = 34, GRASS = 35;
+        const float PI = 3.14159265;
+        int kind;
+        bool leafy;
+        float open_, size, form, seed, wide;
+        vec3 toward, face, over;
+        vec2 bend;
+        float roll, twist;
+
+        vec2 arc(float y) {
+          float b = abs(bend.y) < 1e-3 ? 1e-3 : bend.y;
+          return vec2(sin(bend.x + b * y) - sin(bend.x), cos(bend.x) - cos(bend.x + b * y)) / b;
+        }
+        vec3 tube(float turn, float y, float r) {
+          float a = bend.x + bend.y * y;
+          vec2 q = arc(y);
+          return toward * (q.x - sin(a) * sin(turn) * r) + face * (q.y + cos(a) * sin(turn) * r) + over * cos(turn) * r;
+        }
+
+        float petal(float v) {
+          float high = kind == PETAL ? 0.62 : 0.55, x = v < high ? 1.0 - v / high : (v - high) / (1.0 - high);
+          float w = v < high ? 1.0 - 0.80 * x * x : sqrt(max(1.0 - pow(x, 2.4), 0.0));
+          return w * (kind == PETAL ? 0.255 : kind == STAR ? 0.17 : 0.21) * (1.0 - 0.12 * smoothstep(0.85, 1.0, v));
+        }
+
+        vec3 sheet(vec2 uv) {
+          float u = uv.x, v = uv.y, w = abs(u), turn = u * PI;
+          if (kind == STALK) {
+            vec3 a = s_along * length(o_off.xyz) * 0.45, b = o_off.xyz * size, m = a * size;
+            vec3 to = normalize(mix(m, b - m, v)), n = normalize(cross(to, face));
+            return 2.0 * v * (1.0 - v) * m + v * v * b + (n * cos(turn) + cross(to, n) * sin(turn)) * wide * (1.15 - 0.4 * v);
+          }
+          if (kind == THREAD) return size * tube(turn, v, 0.016 * (1.0 - 0.75 * v)) + face * sin(v * 9.0 + seed * 40.0) * size * 0.03 * v;
+          if (kind == HEART) {
+            float tip = form > 0.5 ? smoothstep(0.86, 0.90, v) * 0.075 : smoothstep(0.66, 0.70, v) * 0.065;
+            return size * tube(turn, v, (0.022 + tip) * sqrt(max(1.0 - v * v * v * v * v * v, 0.0)));
+          }
+          if (kind == CAP) {
+            float a = clamp((v - 0.6) / 0.4, 0.0, 1.0) * PI * 0.5, out_ = mix(0.13, 0.40 + 0.12 * seed, open_);
+            float r = v < 0.45 ? 0.055 + 0.03 * (1.0 - v) : v < 0.6 ? mix(0.08, out_, (v - 0.45) / 0.15) : out_ * cos(a);
+            float high = v < 0.45 ? v / 0.45 * 0.9 : 0.9 - 0.10 * open_ * smoothstep(0.45, 0.6, v) + mix(0.36, 0.20, open_) * sin(a);
+            return size * (toward * high + (over * cos(turn) + face * sin(turn)) * r);
+          }
+          if (kind == GRASS) { vec2 q = arc(v); return size * (toward * q.x + face * q.y + over * u * 0.034 * (1.0 - v * v) * (0.6 + 0.4 * smoothstep(0.0, 0.3, v))); }
+          vec2 p;
+          float lift = 0.0;
+          if (leafy) {
+            float t = 1.0 - v;
+            vec2 edge = 3.0 * t * t * v * vec2(0.36, -0.46) + 3.0 * t * v * v * vec2(0.74, 0.44) + vec2(0.0, v * v * v);
+            float notch = exp(-pow((v - 0.72) * 11.0, 2.0)) + 0.8 * exp(-pow((v - 0.40) * 9.0, 2.0));
+            vec2 from = vec2(0.0, 0.16);
+            edge = from + (edge - from) * (1.0 + form * (0.12 - 0.42 * notch));
+            vec2 middle = vec2(0.0, v * v * v * v);
+            if (kind == LEAFLET) {
+              edge = vec2(0.12 * pow(t, 0.7) * smoothstep(-0.05, 0.15, v), v);
+              middle.y = v;
+            } else if (form > 1.5) {
+              float turn_ = 2.8 * t, off = (fract(turn_ / 1.12 + 0.5) - 0.5) * 1.12;
+              edge = vec2(sin(turn_), cos(turn_)) * (1.0 - 0.20 * turn_) * (0.34 + 0.66 * exp(-15.0 * off * off));
+            } else if (form < 0.0) {
+              edge = vec2(0.33 * pow(max(sin(PI * pow(v, 1.2)), 0.0), 0.6) * (0.80 + 0.20 * cos(v * PI * 6.0 + 0.5)) + 0.012 * t, v);
+              middle.y = v * mix(0.8, 1.0, v);
+            }
+            p = mix(middle, edge, w);
+            p.x *= mix(0.45, 1.0, open_);
+            lift = 0.22 * p.x + w * (1.0 - w) * 0.05 * (0.5 - 0.5 * cos(v * PI * 10.0)) + w * w * w * (form < 0.0 ? 0.02 : 0.045) * sin(v * 14.0 + seed * 30.0 + u);
+            p.x *= sign(u);
+          } else {
+            p = vec2(petal(v) * u, v);
+            float ruffle = w * w * open_ * smoothstep(0.1, 0.7, v);
+            lift = -(0.045 * ruffle * sin(v * 13.0 + seed * 50.0 + u * 2.0) + 0.018 * ruffle * sin(v * 26.0 + seed * 90.0) - 0.05 * exp(-w * w * 30.0) * v * (1.0 - v));
+          }
+          float a = p.x * roll;
+          p.x = sin(a) / roll;
+          lift += (1.0 - cos(a)) / roll * (leafy ? 1.0 : -1.0);
+          float slant = bend.x + bend.y * p.y;
+          vec2 q = arc(p.y) + vec2(-sin(slant), cos(slant)) * lift;
+          vec3 at = toward * q.x + face * q.y + over * p.x;
+          if (twist != 0.0) {
+            float c = cos(twist * v), s = sin(twist * v);
+            at = at * c + cross(toward, at) * s + toward * dot(toward, at) * (1.0 - c);
+          }
+          return at * size;
+        }
+
+        void main() {
+          ivec2 cells = ivec2(push[0].yz);
+          vec2 uv = vec2(float(gl_VertexID % (cells.x + 1)) / float(cells.x) * 2.0 - 1.0, float(gl_VertexID / (cells.x + 1)) / float(cells.y));
+          int axis = int(o_place.x);
+          kind = int(o_face.w);
+          leafy = kind == LEAF || kind == LEAFLET || kind == LITTER;
+          seed = o_off.w;
+          form = o_more.x;
+          float life = clamp((time.x - o_place.z) / o_place.w, 0.0, 1.0), full = o_toward.w;
+          vec3 passed = passed_at(axis, o_place.y, 0.0);
+          Spot s = spot(axis, min(o_place.y, tip_of(axis)), passed);
+          s_along = s.along;
+          toward = o_toward.xyz;
+          face = o_face.xyz;
+          open_ = smoothstep(0.15, 1.0, life);
+          size = full * mix(0.05, 1.0, smoothstep(0.0, 0.8, life));
+          wide = full * mix(0.35, 1.0, life);
+          roll = 1.0;
+          twist = 0.0;
+          float stalk = smoothstep(0.0, 0.85, life), way = uv.y * full;
+          vec3 foot = s.at + o_off.xyz * mix(0.5, 1.0, stalk);
+          if (kind == STALK) {
+            foot = s.at;
+            size = stalk;
+            way = uv.y * length(o_off.xyz);
+          } else if (kind == LEAF) {
+            vec3 out_ = normalize(o_off.xyz);
+            foot = s.at + o_off.xyz * stalk;
+            float turned = smoothstep(0.1, 0.85, life);
+            toward = normalize(mix(normalize(s.along + 0.3 * out_), toward, turned));
+            face = mix(-out_, face, turned);
+            roll = mix(11.0, 0.5, open_);
+            bend = vec2(0.35 * (1.0 - open_), mix(2.6, -0.55 - 0.5 * seed, open_));
+            way += length(o_off.xyz);
+          } else if (kind == GRASS) {
+            bend = vec2(0.0, 0.3 + 1.2 * seed * open_);
+          } else if (kind == LITTER) {
+            bend = vec2(0.0, 1.4 * seed - 0.9);
+            roll = 1.0 + 3.5 * seed;
+          } else if (kind == LEAFLET) {
+            toward = normalize(s.side * form + s.along * 0.42);
+            face = cross(s.side, s.along);
+            roll = mix(9.0, 0.6, open_);
+            bend = vec2(0.0, mix(4.0, -0.5, open_));
+          } else if (kind == PETAL || kind == STAR || kind == BUD) {
+            size = full * mix(0.10, 1.0, smoothstep(0.0, 0.72, life));
+            open_ = smoothstep(0.55, 1.0, life);
+            float whorl = kind == BUD ? 1.62 : mix(1.42, 1.30, form);
+            bend = vec2(mix(0.62, whorl, open_), mix(-1.22, kind == BUD ? 0.5 : 0.32, open_ * open_));
+            roll = mix(6.0, 0.9, open_);
+            twist = 1.5 * (1.0 - open_);
+          } else if (kind == THREAD) {
+            bend = vec2(mix(0.1, 1.28 - 0.35 * form, open_), 0.35 * open_);
+          } else if (kind == HEART) {
+            bend = form > 0.5 ? vec2(0.05, 1.5 * open_) : vec2(0.10, 1.75 * open_);
+          }
+          face = normalize(face - toward * dot(toward, face));
+          over = cross(toward, face);
+          float e = 0.02;
+          vec3 at = sheet(uv);
+          vec3 du = (sheet(uv + vec2(e, 0.0)) - sheet(uv - vec2(e, 0.0))), dv = sheet(vec2(uv.x, min(uv.y + e, 1.0))) - sheet(vec2(uv.x, max(uv.y - e, 0.0)));
+          vec3 n = cross(du, dv);
+          if (kind == THREAD || kind == HEART || kind == CAP) n = -n;
+          s_normal = dot(n, n) > 1e-18 ? normalize(n) : face;
+          s_along = normalize(dv + toward * 1e-6);
+          at += foot;
+          passed -= way;
+          if (leafy && kind != LITTER) at = moved(at, 0.25 * uv.y * uv.y * size, passed);
+          else if (kind == GRASS) at = moved(at, 0.4 * uv.y * uv.y * size, passed);
+          s_skin = kind == STALK ? vec4(o_place.y + way, uv.x * 0.5 + 0.5, wide, 0.0) : vec4(uv.y * size, uv.x, uv.y, length(du) / (2.0 * e));
+          float shut = mix(1.0, o_more.y, smoothstep(0.1, 0.8, time.x));
+          s_life = vec4(time.x - o_place.z, open_, shut * (kind == LEAF || kind == STALK ? 1.0 : mix(0.55, 1.0, uv.y)), kind == STALK ? 0.0 : 1.0);
+          s_who = vec2(kind == STALK ? 1.0 : kind == LEAFLET ? 8.0 : kind == LITTER ? 14.0 : kind == GRASS ? 12.0 : float(kind), kind == STALK ? float(axis) : seed);
+          show_(at, passed, life > 0.0);
+        }
+        """)
+}

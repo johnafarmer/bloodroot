@@ -1,0 +1,62 @@
+// A program is put together from named pieces. Each says which others it needs, and each goes in once, after what it needs.
+namespace shade
+
+pub struct Piece {
+    pub name: str
+    pub text: str
+    pub needs: Vec<Piece>
+}
+
+/// A piece. Its text starts on the line after the opening quotes, which is how an error finds its way back to the Blood file.
+pub fn piece(name: str, move needs: Vec<Piece>, move text: str) -> Piece { Piece { name: name.clone(), text, needs } }
+
+/// A piece that somebody else brings: it has a name and no text, and the book has to be told what stands there.
+pub fn gap(name: str) -> Piece { Piece { name: name.clone(), text: "", needs: [] } }
+
+/// Every piece that was ever used, by number. The card says `3:12` for line 12 of piece 3.
+pub struct Book {
+    pub names: Vec<str>
+    fills: Vec<Piece>
+}
+
+/// From now on this piece stands wherever a program asks for its name.
+pub fn Book.fill(mut b: Book, move p: Piece) { b.fills.push(p) }
+
+pub fn Book.new() -> Book { Book { names: [], fills: [] } }
+
+const HEAD: str = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler2DArray;\nprecision highp sampler2DShadow;\nprecision highp sampler2DArrayShadow;\nprecision highp sampler3D;\nprecision highp usampler2D;\n"
+
+/// The whole text of one half of a program.
+pub fn Book.join(mut b: Book, last: Piece) -> str {
+    let text = HEAD.clone()
+    let seen: Vec<u64> = []
+    b.add(last, mut seen, mut text)
+    text
+}
+
+fn Book.add(mut b: Book, asked: Piece, mut seen: Vec<u64>, mut text: str) {
+    let number = b.number(asked.name)
+    if seen.contains(number) { return }
+    seen.push(number)
+    let fill = b.fills.len()
+    for i in 0..b.fills.len() { if b.fills[i].name == asked.name { fill = i } }
+    if fill < b.fills.len() {
+        let p = b.fills[fill].clone()
+        b.write(p, number, mut seen, mut text)
+    } else { b.write(asked, number, mut seen, mut text) }
+}
+
+fn Book.write(mut b: Book, p: Piece, number: u64, mut seen: Vec<u64>, mut text: str) {
+    for i in 0..p.needs.len() { b.add(p.needs[i], mut seen, mut text) }
+    text.push("#line 1 ")
+    std.text.push_u64(mut text, number)
+    text.push("\n")
+    text.push(p.text)
+    text.push("\n")
+}
+
+fn Book.number(mut b: Book, name: str) -> u64 {
+    for i in 0..b.names.len() { if b.names[i] == name { return i } }
+    b.names.push(name.clone())
+    b.names.len() - 1
+}

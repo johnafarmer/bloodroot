@@ -1,0 +1,144 @@
+// Where the air of a page lies. It is a place and not a picture: every point is looked up along the line of sight of the plant's own camera, so ground, trunks and hills
+// turn and draw back together with the plant, and nothing slides against anything else.
+namespace view
+
+/// So many rows of four numbers does an air know. `Sky.draw` fills them.
+const KNOWN: u32 = 9
+
+// 0: width, height, clock, how high the horizon lies.
+// 1: the eye: how far to the right of the plant, how high, how far beyond it (below 0, since it stands in front), and half the height of the picture one unit away.
+// 2: how far it is turned, sine and cosine of how far it looks down, wind.
+// 3: where in the picture it looks, how much of it is night, and 1 when a field covers the ground.
+// 4: how far three fronts are, and the medium everything began in. 5: what the fronts bring, and how far the plant has grown.
+// 6, 7: where the fronts began, then how high the plant is and how far it reaches out.
+// 8: how far the soil it stands in reaches, and what a draw of the undergrowth makes.
+fn chances() -> shade.Piece {
+    shade.piece("chances", [], shade.Glsl"""
+        uniform vec4 push[$KNOWN];
+        float dice(vec2 p) {
+          vec3 q = fract(vec3(p.xyx) * 0.1031);
+          q += dot(q, q.yzx + 33.33);
+          return fract((q.x + q.y) * q.z);
+        }
+        float soft(vec2 p) {
+          vec2 i = floor(p), f = p - i;
+          f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+          return mix(mix(dice(i), dice(i + vec2(1, 0)), f.x), mix(dice(i + vec2(0, 1)), dice(i + vec2(1, 1)), f.x), f.y);
+        }
+        float cloudy(vec2 p) {
+          float s = 0.0, a = 0.5;
+          for (int i = 0; i < 4; ++i) { s += a * soft(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 3.1; a *= 0.5; }
+          return s / 0.9375;
+        }
+        """)
+}
+
+// Notes on its text, which travels to the card without them. Points go right, up and away from the viewer, with the plant at 0.
+// - `stand`: Takes up the line of sight of a point of the picture.
+// - `seen_`: Where in the picture a place shows, and how far ahead it is.
+// - `heading`: The direction of sight as an angle to the right and a slope, in the units a picture has: 1 is half its height. It holds for whatever is endlessly far.
+// - `wall`: Where the line of sight meets an upright wall all round, `away` from the plant, in the same units at the distance a grown plant is seen from. Its foot is at 0.
+// - `floor_at`: Where it meets the ground, with how far that is, and how long a point of the picture is there. A plant seen from
+//   farther than usual counts as near as ever, so the mist never comes between.
+// - `world`: The same place on the ground, however the plant is turned.
+// - `opening`: How far a direction is from the middle of one of four openings in the wood. The first is where the picture begins.
+// - `pool_of`: How much of the moon falls on the ground so far from the plant. The pool is as wide as the soil asks for.
+// - `shadow`: How much of the light the plant takes from a place on the ground. It falls where the shade of its leaves does, and it is deepest at the foot.
+// - `grains`: Roughness of the ground from tufts to crumbs. What is finer than the picture can hold is left out before it can glitter.
+fn world() -> shade.Piece {
+    shade.piece("world", [chances()], shade.Glsl"""
+        const vec3 SUN = vec3(-0.496, 0.744, 0.447);
+        vec3 eye_, way_;
+        void stand(vec2 p) {
+          float u = (p.x - push[3].x) * push[1].w, v = (p.y - push[3].y) * push[1].w;
+          eye_ = push[1].xyz;
+          way_ = vec3(u, v * push[2].z - push[2].y, v * push[2].y + push[2].z);
+        }
+        vec3 seen_(vec3 at) {
+          vec3 d = at - push[1].xyz;
+          float w = d.z * push[2].z - d.y * push[2].y;
+          return vec3(vec2(d.x, d.z * push[2].y + d.y * push[2].z) / (max(w, 1e-3) * push[1].w) + push[3].xy, w);
+        }
+        vec2 heading() { return vec2(atan(way_.x, way_.z) - push[2].x, way_.y / length(way_.xz)) / 0.32; }
+        vec2 wall(float away) {
+          float a = dot(way_.xz, way_.xz), b = dot(eye_.xz, way_.xz), c = dot(eye_.xz, eye_.xz) - away * away, t = (sqrt(max(b * b - a * c, 0.0)) - b) / a;
+          vec3 h = eye_ + way_ * t;
+          return vec2((atan(h.x, h.z) - push[2].x) * away, h.y) / (0.32 * (away + 4.0));
+        }
+        vec4 floor_at() {
+          float t = (eye_.y + 0.03) / max(-way_.y, 1e-4), point = t * push[1].w * 2.0 / push[0].y;
+          return vec4(eye_.xz + way_.xz * t, t * length(way_) * 4.0 / max(length(eye_), 4.0), point * sqrt(length(way_) / max(-way_.y, 1e-4)));
+        }
+        vec2 world(vec2 c) { float s = sin(push[2].x), k = cos(push[2].x); return vec2(k * c.x - s * c.y, -s * c.x - k * c.y); }
+        vec2 unworld(vec2 w) { float s = sin(push[2].x), k = cos(push[2].x); return vec2(k * w.x - s * w.y, -s * w.x - k * w.y); }
+        float round_(float x) { return mod(x + 9.817, 19.635) - 9.817; }
+        float opening(float x) { return abs(mod(x + 2.454, 4.909) - 2.454); }
+        float pool_of(float r) { return exp(-pow(r / (0.92 + 0.80 * push[8].x), 2.4)); }
+        float shadow(vec2 w) {
+          if (push[3].w > 0.5) return 0.0;
+          float grown = push[5].w, high = push[7].z * mix(0.75, 1.0, grown), leafy = smoothstep(0.15, 0.85, grown), wide = mix(0.05, 0.50 * push[7].w, leafy);
+          vec2 to = -SUN.xz / SUN.y * high;
+          float u = clamp(dot(w, to) / dot(to, to), 0.0, 1.0), d = length(w - to * u) / (wide * mix(0.8, 1.15, u));
+          float thrown = smoothstep(1.35, 0.35, d + 0.7 * leafy * (cloudy(w * 5.0 + 2.0) - 0.5)) * mix(0.75, 0.62, u);
+          float near_ = length(w) / (push[8].x * 1.25);
+          return max(thrown, 0.34 * exp(-near_ * near_ * 1.6));
+        }
+        float grains(vec2 w, float point) {
+          float s = 0.0, a = 0.5, f = 5.0;
+          for (int i = 0; i < 5; ++i) { s += a * (soft(w * f + float(i) * 7.0) - 0.5) * smoothstep(0.55, 0.15, f * point); f *= 2.3; a *= 0.72; }
+          return s;
+        }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - `film`: What film makes of light, as medium/living.blood has it, so that a color here is the color of the plant's own soil and grass.
+// - `falls`: The light that gets to a place on the ground. Sun and moon stand in the same place. Around the plant the moon falls through a hole in the leaves.
+// - `earthy`: How bare the ground is: soil round the plant, breaking up into moss and grass without an edge.
+/// The light in the clearing, for its ground and for the grass on it.
+fn lights() -> shade.Piece {
+    shade.piece("lights", [world()], shade.Glsl"""
+        vec3 film(vec3 c) { return clamp(c / (c + 0.165) * 1.03, 0.0, 1.0); }
+        vec3 falls(vec2 w, float shade_) {
+          float r = length(w), hole = pool_of(r), spots = smoothstep(0.50, 0.72, cloudy(w * 0.62 + 20.0));
+          vec3 day = vec3(1.90, 1.64, 1.20) * (1.0 - shade_) * mix(0.20, 1.0, max(spots, 0.90 * hole)) + vec3(0.20, 0.36, 0.42);
+          vec3 moon = mix(vec3(1.10, 1.45, 1.20), vec3(1.90, 1.64, 1.20), hole * hole) * (1.0 - shade_) * max(hole, 0.10 * spots) + vec3(0.055, 0.135, 0.130) * (0.6 + 2.0 * hole);
+          return mix(day, moon, push[3].z);
+        }
+        float earthy(vec2 w) {
+          float r = length(w), wide = push[8].x;
+          return smoothstep(0.20, -0.14, (r - wide * 1.04) / sqrt(wide) + 0.14 * push[5].w - 0.62 * (cloudy(w * 2.7 / sqrt(wide) + 9.0) - 0.45)) * (1.0 - push[3].w);
+        }
+        """)
+}
+
+/// The squares of pixel art, `side` as large as those of the plant: `square` in medium/easel.blood has the same. `cell_of` answers the middle of one in the picture, and which it is.
+fn squares() -> shade.Piece {
+    shade.piece("squares", [chances()], shade.Glsl"""
+        float side() { return max(floor(push[0].y / 168.0 + 0.5), 2.0); }
+        vec4 cell_of(vec2 at) {
+          vec2 n = floor(at / side());
+          return vec4(((n + 0.5) * side() * 2.0 - push[0].xy) / push[0].y, n);
+        }
+        float bayer(vec2 at) {
+          ivec2 n = ivec2(floor(at / side())) & 3;
+          int x = n.x ^ n.y, y = n.y;
+          return (float((x & 1) * 8 + (y & 1) * 4 + (x >> 1 & 1) * 2 + (y >> 1 & 1)) + 0.5) / 16.0;
+        }
+        """)
+}
+
+/// How much of a point of the picture a front has covered, and in `d` how far past it the front is. Washes run ahead in fingers, squares come one by one, and light comes softly.
+fn fronts() -> shade.Piece {
+    shade.piece("fronts", [squares()], shade.Glsl"""
+        float covers(int i, vec2 at, vec2 p, out float d) {
+          d = -1.0;
+          if (push[4][i] <= 0.0) return 0.0;
+          int m = int(push[5][i]);
+          vec2 from = i == 0 ? push[6].xy : i == 1 ? push[6].zw : push[7].xy, q = m == 2 ? cell_of(at).xy : p;
+          d = push[4][i] - distance(q, from);
+          if (m == 1) { d -= 0.35 * cloudy(p * 2.6 + 7.0); return smoothstep(0.0, 0.035, d); }
+          return m == 2 ? step(bayer(at), d / 0.32) : smoothstep(0.0, 0.45, d);
+        }
+        """)
+}

@@ -1,0 +1,236 @@
+// One plant on one canvas: who looks at it, which mediums run through it, and what touches it.
+namespace view
+
+/// How fast a change of medium sets out along the sap line, in units a second, how much faster it is each second, and how wide its seam is.
+const RUN: f32 = 0.5
+const HASTE: f32 = 0.14
+const SEAM: f32 = 0.16
+const NEVER: f32 = -1000000.0
+/// So many drawings show a whole life in pixel art. At the usual pace that is eight a second, as many as its wind has.
+const DRAWINGS: f32 = 128.0
+
+@derive(Copy)
+struct Change {
+    to: f32
+    since: f32
+    from: Pick
+    /// How far it must go to have passed everything.
+    whole: f32
+}
+
+/// How far a front has gone after so many seconds.
+fn travel(seconds: f32) -> f32 { std.num.max(seconds, 0.0) * (RUN + HASTE * seconds) }
+
+struct App {
+    subject: u32
+    plant: growth.Plant
+    views: Views
+    body: body.Body
+    list: stage.List
+    frame: Vec<f32>
+    places: body.Places
+    width: u32
+    height: u32
+    room: Room
+    /// Nothing has been drawn yet, so nothing has a place to swing from.
+    fresh: bool
+    yaw: Spring
+    pitch: Spring
+    wind: Spring
+    press: Spring
+    touch: [Spring; 3]
+    /// How far ahead of the eye the finger is, while it stays on what it touched.
+    deep: f32
+    medium: f32
+    changes: Vec<Change>
+    clock: f32
+    /// How much of it is night, 0 to 1. Only a meadow asks.
+    night: f32
+}
+
+fn App.new(subject: u32, seed: u32) -> App needs { stage.Card } {
+    let plant = growth.grow(subject, seed)
+    let made = body.Body.make(subject, plant)
+    let places = body.places()
+    let frame: Vec<f32> = []
+    for _ in 0..places.words { frame.push(0.0) }
+    let book = shade.Book.new()
+    medium.programs(mut book, body.shapes())
+    for i in 0..book.names.len() { stage.Card.piece(i.to_u32(), book.names[i]) }
+    let views = Views.of(plant)
+    let rest = Spring.rest(0.0)
+    App {
+        subject, plant, views, body: made, list: stage.List.new(400), frame, places, width: 1, height: 1, room: Room { x: 0.0, y: 0.0, wide: 1.0, high: 1.0 }, fresh: true, yaw: rest,
+        pitch: rest, wind: Spring.rest(0.25), press: rest, touch: [rest, rest, rest], deep: 1.0, medium: 0.0, changes: [], clock: 0.0, night: 0.0,
+    }
+}
+
+/// Another plant on the same canvas. The programs stay, and so does the medium.
+fn App.sow(mut a: App, subject: u32, seed: u32) needs { stage.Card } {
+    a.subject = subject
+    a.plant = growth.grow(subject, seed)
+    a.views = Views.of(a.plant)
+    a.body = body.Body.make(subject, a.plant)
+    if a.changes.len() > 0 { a.medium = a.changes[a.changes.len() - 1].to }
+    a.changes.clear()
+    a.press = Spring.rest(0.0)
+}
+
+/// The moment that is drawn. Where all is pixel art the plant and the camera wait for the next drawing: its squares lie still on the screen, and a plant that
+/// slides under them by less than a square would make them change all the time.
+fn held_moment(grown: f32, in_medium: f32, changing: bool) -> f32 {
+    if in_medium == medium.PIXEL.to_f32() && !changing { std.f32.floor(grown * DRAWINGS) / DRAWINGS } else { grown }
+}
+
+fn App.held(a: App, grown: f32) -> f32 { held_moment(grown, a.medium, a.changes.len() > 0) }
+
+fn App.camera(a: App, moment: f32) -> Camera {
+    let grown = a.held(moment)
+    let shape = a.width.to_f32() / a.height.to_f32()
+    if a.subject == growth.FIELD { return field_camera(grown, a.yaw.at, a.pitch.at, shape, a.room) }
+    a.views.camera(grown, a.yaw.at, a.pitch.at + 0.08, shape, a.room)
+}
+
+fn App.put(mut a: App, at: u32, v: [f32]) { for i in 0..v.len() { a.frame[at.to_u64() + i] = v[i] } }
+
+fn App.pick(a: App, x: f32, y: f32, grown: f32) -> Pick {
+    let c = a.camera(grown)
+    if a.subject == growth.FIELD { pick_ground(c, x, y, grown) } else { pick(a.plant, c, x, y, grown) }
+}
+
+/// A finger at a point of the picture, `press` hard: 0 for none, 1 for one that holds.
+fn App.touched(mut a: App, x: f32, y: f32, press: f32, grown: f32) {
+    if press > 0.0 {
+        let c = a.camera(grown)
+        // A finger that holds stays as far away as what it took hold of. One that only brushes past goes along with whatever is there.
+        if a.press.goal < 1.0 {
+            let p = a.pick(x, y, grown)
+            a.deep = std.num.max(growth.dot(growth.sub(p.at, c.at), c.ahead), 0.2)
+        }
+        let ray = c.ray(x, y)
+        let at = growth.along(c.at, ray, a.deep / growth.dot(ray, c.ahead))
+        for i in 0..3 {
+            if a.press.at < 0.02 { a.touch[i] = Spring.rest(at[i]) }
+            a.touch[i].goal = at[i]
+        }
+    }
+    a.press.goal = press
+}
+
+fn App.farthest(a: App, from: Pick) -> f32 {
+    // As `passed_on` in body/ground.blood has it, with its ragged edge and the height of the grass.
+    if a.subject == growth.FIELD { return 1.8 * std.f32.ln(1.0 + (body.MEADOW + growth.length(from.at)) / 1.8) + 1.2 + SEAM }
+    let ways = a.plant.ways(from.axis, from.sap)
+    let far: f32 = 0.0
+    for i in 0..ways.len() {
+        let x = a.plant.axes[i]
+        far = std.num.max(far, std.num.max(ways[i].to(x.base), ways[i].to(x.base + x.step * (x.count - 1).to_f32())))
+    }
+    let long: f32 = 0.0
+    for i in 0..a.plant.organs.len() { long = std.num.max(long, a.plant.organs[i].size) }
+    far + long + SEAM
+}
+
+/// A front that has passed everything is over, and its medium is the ground the next ones run on.
+fn App.settle(mut a: App) { while a.changes.len() > 0 && travel(a.clock - a.changes[0].since) > a.changes[0].whole { a.first_is_over() } }
+
+fn App.first_is_over(mut a: App) {
+    a.medium = a.changes[0].to
+    a.changes = a.changes.slice(1, a.changes.len())
+}
+
+fn App.change(mut a: App, medium: u32, from: Pick) needs { stage.Card } {
+    a.settle()
+    if a.changes.len() == body.CHANGES.to_u64() { a.first_is_over() }
+    a.changes.push(Change { to: medium.to_f32(), since: a.clock, from, whole: a.farthest(from) })
+    a.lay()
+}
+
+fn App.lay(a: App) needs { stage.Card } {
+    let all: Vec<Vec<growth.Way>> = []
+    for i in 0..a.changes.len() { all.push(a.plant.ways(a.changes[i].from.axis, a.changes[i].from.sap)) }
+    a.body.ways(all)
+}
+
+/// Moves everything that swings, and answers whether any of it still does.
+fn App.swing(mut a: App, passed: f32) -> bool {
+    if a.fresh {
+        a.yaw = Spring.rest(a.yaw.goal)
+        a.pitch = Spring.rest(a.pitch.goal)
+        a.wind = Spring.rest(a.wind.goal)
+    }
+    a.yaw.step(passed, 9.0, 0.9)
+    a.pitch.step(passed, 9.0, 0.9)
+    a.wind.step(passed, 2.5, 0.8)
+    // Quick to give way, slower to come back, and past its place once or twice.
+    if a.press.goal > a.press.at { a.press.step(passed, 11.0, 0.8) } else { a.press.step(passed, 8.0, 0.28) }
+    let moves = a.yaw.moving() || a.pitch.moving() || a.wind.moving() || a.press.moving()
+    for i in 0..3 {
+        a.touch[i].step(passed, 13.0, 0.75)
+        moves = moves || a.touch[i].moving()
+    }
+    moves
+}
+
+/// Draws one moment and answers whether the next one would look different on its own.
+fn App.draw(mut a: App, moment: f32, clock: f32) -> bool needs { stage.Card } {
+    let passed = std.num.clamp(clock - a.clock, 0.0, 0.1)
+    a.clock = clock
+    let many = a.changes.len()
+    a.settle()
+    if a.changes.len() != many { a.lay() }
+    let grown = a.held(moment)
+    let swings = a.swing(passed)
+    let c = a.camera(grown)
+    let p = a.places
+    let sun = growth.unit([-0.5, 0.75, 0.45])
+    let (shaded, wide) = if a.subject == growth.FIELD { field_shade(grown, c) } else { (a.views.middle, a.views.size) }
+    a.put(p.lens, c.lens())
+    a.put(p.sun_lens, sun_lens(shaded, sun, wide))
+    a.put(p.eye, [c.at[0], c.at[1], c.at[2], c.open])
+    a.put(p.sun, [sun[0], sun[1], sun[2], 1.0])
+    a.put(p.time, [grown, clock, 0.0, 0.0])
+    a.put(p.wind, [0.9, 0.44, a.wind.at, 0.0])
+    a.put(p.touch, [a.touch[0].at, a.touch[1].at, a.touch[2].at, a.press.at])
+    let front = [NEVER, NEVER, NEVER, SEAM]
+    let mediums = [a.medium, 0.0, 0.0, 0.0]
+    for i in 0..a.changes.len() {
+        front[i] = travel(clock - a.changes[i].since)
+        mediums[i + 1] = a.changes[i].to
+        a.put(p.origins + i.to_u32() * 4, a.changes[i].from.at)
+    }
+    a.put(p.front, front)
+    a.put(p.mediums, mediums)
+    a.put(p.screen, [a.width.to_f32(), a.height.to_f32(), medium.square(a.height).to_f32(), if a.subject == growth.FIELD { a.night } else { 0.0 }])
+    a.list.begin()
+    a.body.moment(mut a.list, a.frame)
+    medium.paint(mut a.list, a.body, a.frame)
+    a.list.run()
+    a.fresh = false
+    swings || a.wind.at > 0.0 || a.changes.len() > 0
+}
+
+/// How much of the plant comes to life between two moments: 1 for as much as there would be if it always grew the same.
+fn App.flush(a: App, from: f32, to: f32) -> f32 {
+    let all: f32 = 0.0
+    let now: f32 = 0.0
+    for i in 0..a.plant.axes.len() {
+        let x = a.plant.axes[i]
+        for k in 0..x.count {
+            let b = a.plant.samples[(x.first + k).to_u64()].birth
+            if b > growth.ALWAYS {
+                all += x.step
+                if b >= from && b < to { now += x.step }
+            }
+        }
+    }
+    for i in 0..a.plant.organs.len() {
+        let o = a.plant.organs[i]
+        let b = o.birth + o.span * 0.5
+        if o.birth > growth.ALWAYS {
+            all += o.size
+            if b >= from && b < to { now += o.size }
+        }
+    }
+    if all == 0.0 { 1.0 } else { now / all / std.num.max(to - from, 0.0001) }
+}

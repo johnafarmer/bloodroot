@@ -1,0 +1,36 @@
+// How far every place of a plant is from any one place of it, along the sap line. A change of medium runs out from where it was started by this distance.
+namespace growth
+
+/// For one axis: where the change comes in, and how far it has come by then. A place at sap distance `s` on it is `cost + |s - enter|` away.
+@derive(Copy)
+pub struct Way {
+    pub enter: f32
+    pub cost: f32
+}
+
+pub fn Plant.ways(p: Plant, axis: u32, sap: f32) -> Vec<Way> {
+    let out: Vec<Way> = []
+    for _ in 0..p.axes.len() { out.push(Way { enter: 0.0, cost: -1.0 }) }
+    if p.axes.len() == 0 { return out }
+    // Down to the ground first. Whatever is not on that way is reached from its parent.
+    let here = axis
+    let enter = sap
+    let cost: f32 = 0.0
+    while here != NONE {
+        out[here.to_u64()] = Way { enter, cost }
+        let a = p.axes[here.to_u64()]
+        cost += std.f32.abs(enter - a.base)
+        enter = a.joint
+        here = a.parent
+    }
+    for i in 0..out.len() {
+        if out[i].cost >= 0.0 { continue }
+        let a = p.axes[i]
+        // A second root of the same plant is reached through the ground.
+        let from = if a.parent == NONE { Way { enter: 0.0, cost } } else { out[a.parent.to_u64()] }
+        out[i] = Way { enter: a.base, cost: from.cost + std.f32.abs(a.joint - from.enter) }
+    }
+    out
+}
+
+pub fn Way.to(w: Way, sap: f32) -> f32 { w.cost + std.f32.abs(sap - w.enter) }

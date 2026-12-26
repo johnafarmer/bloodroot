@@ -1,0 +1,90 @@
+// What Blood can ask of the graphics card. web/stage.js carries these out and knows nothing of what they mean.
+//
+// Making things (programs, buffers, meshes, pictures, targets) is one call each. A frame is one list of commands, filled by `List` and handed over whole.
+// Everything has a number that Blood gives it. Making a number again replaces what it had.
+namespace stage
+
+// What a buffer is for.
+pub const VERTICES: u32 = 0
+pub const FACES: u32 = 1
+pub const BLOCK: u32 = 2
+
+// How the numbers of one part of a vertex lie in its buffer. NORMAL ones arrive between -1 and 1, or 0 and 1 when they have no sign.
+pub const F32: u32 = 0
+pub const F16: u32 = 1
+pub const U8_NORMAL: u32 = 2
+pub const I8_NORMAL: u32 = 3
+pub const I16_NORMAL: u32 = 4
+pub const U16_NORMAL: u32 = 5
+pub const U32: u32 = 6
+pub const U16: u32 = 7
+pub const U8: u32 = 8
+/// Three numbers with a sign of ten bits each, and one of two, in four bytes.
+pub const TENS: u32 = 9
+
+// What a point of a picture holds.
+pub const RGBA8: u32 = 0
+pub const SRGB8: u32 = 1
+pub const RGBA16F: u32 = 2
+pub const R11G11B10F: u32 = 3
+pub const R8: u32 = 4
+pub const RG8: u32 = 5
+pub const R16F: u32 = 6
+pub const RG16F: u32 = 7
+pub const R32F: u32 = 8
+pub const RGBA32F: u32 = 9
+pub const DEPTH: u32 = 10
+pub const RG32F: u32 = 11
+/// Half as big as `DEPTH`, for the shade of a sun.
+pub const DEPTH16: u32 = 12
+
+// What happens between the points of a picture and past its edge. Added together.
+pub const SMOOTH: u32 = 1
+pub const SIZES: u32 = 2
+pub const REPEAT: u32 = 4
+/// Compares with a depth instead of answering it.
+pub const COMPARE: u32 = 8
+/// Stays clear when looked at from the side.
+pub const SLANT: u32 = 16
+/// Round one way only, like the sky.
+pub const AROUND: u32 = 32
+
+pub extern service Card {
+    /// Names a piece of program text, so that an error can say where it is.
+    fn piece(number: u32, name: [u8]) = "card_piece"
+    /// Starts making a program. `waiting` says how many are not finished, and after them whether the card still draws. It is asked again and again, with the page
+    /// free to breathe in between, until it says 0.
+    fn program(id: u32, name: [u8], vert: [u8], frag: [u8]) = "card_program"
+    fn waiting() -> u32 = "card_waiting"
+    /// How many programs are not finished yet. When it says 0, nobody has to wait for one that has been started.
+    fn making() -> u32 = "card_making"
+    /// How many lists the card has not finished yet. It is only known anew when the page has had a moment to breathe.
+    fn behind() -> u32 = "card_behind"
+    /// 1 when this program can be drawn with and nobody has to wait for it. For one that is made while others are drawn with.
+    fn ready(id: u32) -> u32 = "card_ready"
+    fn words(id: u32, kind: u32, data: [u32]) = "card_buffer"
+    fn floats(id: u32, kind: u32, data: [f32]) = "card_buffer_floats"
+    /// A buffer of so many bytes that is filled later, by `List.fill`.
+    fn room(id: u32, kind: u32, bytes: u32) = "card_room"
+    /// Six numbers for each part of a vertex: its place in the program, its buffer, how many numbers, their kind, the bytes from one to the next, and the
+    /// bytes before the first. With 65536 added to the place, it moves on once for a whole thing instead of once for a corner. `faces` is a buffer of
+    /// corners, 0 for none.
+    /// The buffers may still be missing: they are made empty and get their numbers later.
+    fn mesh(id: u32, parts: [u32], faces: u32) = "card_mesh"
+    /// `layers` is 0 for a plain picture. `sizes` is how many smaller ones it keeps, 0 for all.
+    fn picture(id: u32, kind: u32, how: u32, width: u32, height: u32, layers: u32, sizes: u32) = "card_picture"
+    fn texels(id: u32, size: u32, layer: u32, width: u32, height: u32, data: [u32]) = "card_texels"
+    /// Where a pass can draw: up to four pictures, each as number, layer and size, and one for depth, or none when its number is 0.
+    fn target(id: u32, colors: [u32], depth: [u32]) = "card_target"
+    /// One that draws each point several times for smooth edges. `List.settle` makes a picture of it.
+    fn smooth(id: u32, width: u32, height: u32, colors: [u32], depth: u32, times: u32) = "card_smooth"
+    fn forget(id: u32, what: u32) = "card_forget"
+    /// Carries out a list.
+    fn run(list: [u32]) = "card_run"
+}
+
+pub const MESHES: u32 = 0
+pub const PICTURES: u32 = 1
+pub const TARGETS: u32 = 2
+pub const BUFFERS: u32 = 3
+pub const PROGRAMS: u32 = 4

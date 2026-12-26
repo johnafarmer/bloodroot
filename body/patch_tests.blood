@@ -1,0 +1,52 @@
+namespace body
+
+test "every blade is asked for in one place, and nothing else is" {
+    let s = Stand.of(Hills.new(), CLUMP)
+    let seen_: std.Set<u32> = Set.new<u32>()
+    let last: u32 = 0
+    for p in s.patches {
+        for i in p.first..p.first + p.count {
+            let one = s.sorts[i.to_u64()]
+            // Bunch follows bunch without a gap, so that every number is in one of them.
+            assert one.first == last
+            last = one.first + one.upto[5]
+            for n in one.first * s.bunch..last * s.bunch {
+                let who = s.who[n.to_u64()]
+                if who == NOBODY { continue }
+                assert who / 1048576 < CLUMP
+                assert seen_.insert(who)
+            }
+        }
+    }
+    assert last.to_u64() * s.bunch.to_u64() == s.who.len()
+    assert seen_.len() > 100000
+}
+
+test "the hills that are looked up are the hills the card works out" {
+    let h = Hills.new()
+    for at in [[0.0f32, 0.0], [12.0, -7.0], [-79.0, 168.0]] { assert std.f32.abs(h.at(at[0], at[1]) - dice((at[0] + 32768.0).to_u32(), (at[1] + 32768.0).to_u32(), 7)[0]) < 0.00001 }
+}
+
+test "what stands in the picture is seen, and what stands beside it only once it reaches in" {
+    // This lens sees from -1 to 1 every way.
+    let lens: [f32; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    let all = sides(lens)
+    let still = [0.0f32, 0.0, 0.0]
+    assert seen(all, 0.0, 0.0, 0.1, 0.0, 0.5, still)
+    assert !seen(all, 1.5, 0.0, 0.4, 0.0, 0.5, still)
+    assert seen(all, 1.5, 0.0, 0.6, 0.0, 0.5, still)
+    assert !seen(all, 0.0, 0.0, 0.1, 1.2, 1.5, still)
+    // Its shade falls into the picture.
+    assert seen(all, 1.5, 0.0, 0.4, 0.0, 0.5, [-0.3, 0.0, 0.0])
+}
+
+test "a net is never rougher than what was asked for" {
+    for across in [1u32, 2, 4] {
+        for long: u32 in 1..27 {
+            let n = NETS[smallest(across, long)]
+            assert n[0] >= across && n[1] >= long && n[2] == 1
+        }
+    }
+    assert NETS[ball_for(5.5)][0] == 6
+    assert NETS[ball_for(40.0)][0] == 8
+}

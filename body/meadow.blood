@@ -1,0 +1,318 @@
+// Which parts of the field are drawn, and how finely. What nobody sees, or where nothing has come up, is never asked for, and what is small in the picture gets a rough net.
+namespace body
+
+/// How far out blades stand, and how far out things throw shade.
+const EDGE: f32 = 35.0
+const SHADED: f32 = 3.2
+/// In the shade so much of the length in points counts.
+const SHADE_CARE: f32 = 0.2
+/// Seeds are too small to be seen from here on.
+const SEEDS_END: f32 = 10.5
+/// Nothing is drawn finer than it has to be from here, because it shrinks away right before the eye.
+const NEAREST: f32 = 0.45
+/// Something narrower than so many points is drawn as two flat halves, and as one flat strip.
+const HALVES: f32 = 90.0
+const STRIP: f32 = 6.0
+
+/// The nets that are laid over things: how many cells across and along, whether the last row runs into a point, and how many things lie in one net at most.
+const NETS: [[u32; 4]; 27] = [
+    [1, 2, 1, 26], [1, 3, 1, 26], [1, 4, 1, 26], [1, 5, 1, 26], [1, 6, 1, 26], [1, 8, 1, 26], [1, 12, 1, 26], [2, 2, 1, 26], [2, 3, 1, 26], [2, 4, 1, 26], [2, 5, 1, 26], [2, 6, 1, 26],
+    [2, 8, 1, 26], [2, 10, 1, 26], [2, 12, 1, 26], [2, 18, 1, 4], [4, 6, 1, 4], [4, 8, 1, 4], [4, 12, 1, 4], [4, 18, 1, 4], [4, 26, 1, 4], [3, 2, 0, 1], [4, 3, 0, 1], [6, 4, 0, 1],
+    [8, 5, 0, 1], [6, 40, 0, 1], [10, 24, 0, 1],
+]
+const BALLS: u64 = 21
+const RUNNER_NET: u64 = 25
+const SOIL_NET: u64 = 26
+const CRUMB_COUNT: u32 = 1500
+/// How far out the close crumbs lie, and all of them.
+const CLOSE: f32 = 0.45
+const SPREAD: f32 = 1.65
+
+/// How many corners of triangles one thing takes.
+fn long_of(net: [u32; 4]) -> u32 { (if net[2] == 1 { (net[1] - 1) * 6 + 3 } else { net[1] * 6 }) * net[0] }
+
+/// For each kind of things: how many rows it gets for the root of its length in points, or columns for a ball, and the fewest it needs.
+fn Body.needs(b: Body, what: u32, sun: bool) -> (f32, u32) {
+    let all: (f32, u32) = match what {
+        GRASS => (0.35, if sun { 2 } else { 3 }),
+        STALKS => (0.35, 4),
+        FLOWERS => (0.35, 3),
+        SEEDS => (0.65, 2),
+        PETALS => (1.1, 2),
+        HEARTS => (1.7, 2),
+        CRUMBS => (1.7, 2),
+        _ => (1.1, 3),
+    }
+    (all.0 * b.care, all.1)
+}
+
+/// What a field keeps: where its things stand, and how large the crumbs of its soil are, the largest first: those close to the first plant, then the others.
+struct Meadow {
+    stands: [Stand; 3]
+    crumbs: [Vec<f32>; 2]
+    /// The net for every number of rows, for 1 cell across, then 2, then 4.
+    net_for: Vec<u64>
+}
+
+fn Meadow.none() -> Meadow { Meadow { stands: [Stand { patches: [], sorts: [], who: [], bunch: 1 }, Stand { patches: [], sorts: [], who: [], bunch: 1 }, Stand { patches: [], sorts: [], who: [], bunch: 1 }], crumbs: [[], []], net_for: [] } }
+
+fn Meadow.make() -> Meadow needs { stage.Card } {
+    let faces: Vec<u32> = []
+    for net in NETS {
+        let wide = net[0] + 1
+        for k in 0..net[3] {
+            for y in 0..net[1] {
+                for x in 0..net[0] {
+                    let c = (k * (net[1] + 1) + y) * wide + x
+                    if net[2] == 1 && y + 1 == net[1] {
+                        for v in [c, c + 1, c + wide] { faces.push(v) }
+                        continue
+                    }
+                    for v in [c, c + 1, c + wide, c + 1, c + wide + 1, c + wide] { faces.push(v) }
+                }
+            }
+        }
+    }
+    stage.Card.words(LATTICE, stage.FACES, faces)
+    let h = Hills.new()
+    let stands = [Stand.of(h, CLUMP), Stand.of(h, STALK_EACH), Stand.of(h, FLOWER_EACH)]
+    let words: Vec<u32> = []
+    for n in stands[0].who { words.push(f(n.to_f32())) }
+    picture(BLADES, ROW, (words.len().to_u32() + ROW * 4 - 1) / (ROW * 4), mut words)
+    // Every bunch is asked for once for a thing at most.
+    let room = (stands[0].who.len() / BUNCH.to_u64() + stands[1].who.len() * 2 + stands[2].who.len() * 3).to_u32()
+    for sun in [false, true] {
+        stage.Card.room(who_(sun), stage.VERTICES, room * 4)
+        lay_out(who_(sun), meadows(sun))
+    }
+    let sizes: [Vec<(f32, u32)>; 2] = [[], []]
+    for n in 0..CRUMB_COUNT {
+        let (l, m) = (dice(n, 1, 8)[0], dice(n, 2, 8)[0])
+        let r = 0.004 + 1.6 * l * l * l
+        sizes[if r < CLOSE - 0.03 { 0u64 } else { 1 }].push((growth.mix(0.0016, 0.0085, m * m * m * m) * (1.0 + r), n))
+    }
+    let few: Vec<u32> = []
+    for n in 0..FIRSTS { few.push(n) }
+    let crumbs: [Vec<f32>; 2] = [[], []]
+    for i in 0..2 {
+        sizes[i].sort_by { a, b => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { .Equal } }
+        for s in sizes[i] {
+            few.push(s.1)
+            crumbs[i].push(s.0)
+        }
+    }
+    stage.Card.words(FEW, stage.VERTICES, few)
+    lay_out(FEW, FEWS)
+    let net_for: Vec<u64> = []
+    for across in [1u32, 2, 4] { for long: u32 in 0..LONGEST.to_u32() { net_for.push(smallest(across, long)) } }
+    Meadow { stands, crumbs, net_for }
+}
+
+fn lay_out(numbers: u32, mesh: u32) needs { stage.Card } {
+    let l = stage.Layout.new()
+    l.each(0, numbers, 1, stage.U32, 4, 0)
+    l.make(mesh, LATTICE)
+}
+
+fn who_(sun: bool) -> u32 { if sun { WHO_SUN } else { WHO_EYE } }
+
+fn meadows(sun: bool) -> u32 { if sun { MEADOWS_SUN } else { MEADOWS_EYE } }
+
+/// More rows than the finest net of blades has.
+const LONGEST: u64 = 27
+
+/// The smallest net of blades that has as many cells across, 1, 2 or 4, and as many along.
+fn smallest(across: u32, long: u32) -> u64 {
+    let best = BALLS - 1
+    for i in 0..BALLS { if NETS[i][0] >= across && NETS[i][1] >= long && long_of(NETS[i]) < long_of(NETS[best]) { best = i } }
+    best
+}
+
+/// The smallest net of a ball that has as many cells round it.
+fn ball_for(round_: f32) -> u64 {
+    let i = BALLS
+    while i + 1 < RUNNER_NET && NETS[i][0].to_f32() < round_ { i += 1 }
+    i
+}
+
+/// Whether something so many points wide needs 1 cell across, 2 or 4, as 0, 1 and 2.
+fn across_of(wide: f32) -> u64 { if wide > HALVES { 2 } else if wide > STRIP { 1 } else { 0 } }
+
+/// Lays a net over `many` things whose numbers lie in `mesh` from `from` on, `per` of them in one net.
+fn Body.lay(b: Body, mut list: stage.List, program: u32, lens: f32, what: u32, net: u64, per: u32, mesh: u32, from: u32, many: u32) {
+    if many == 0 { return }
+    let first: u32 = 0
+    for i in 0..net { first += long_of(NETS[i]) * NETS[i][3] }
+    let n = NETS[net]
+    let (each, least) = b.needs(what, lens > 0.5)
+    list.draw(program, mesh, first, long_of(n) * per, from, many, [lens, (n[1] * 256 + n[0]).to_f32(), (what * 32 + least).to_f32(), each])
+}
+
+/// How many points of the picture one unit takes so far from the eye, as `points_` tells the card.
+fn Body.points(b: Body, sun: bool, far: f32) -> f32 { (if sun { b.fine[1] } else { b.fine[0] }) / std.num.max(far, NEAREST) }
+
+const NO_NET: u64 = 25
+
+/// How much of a blade's width counts, as `faces` tells the card.
+fn faces(far: f32) -> f32 { 1.0 - 0.5 * std.f32.smoothstep(3.0, 7.0, far) }
+
+/// Which net the things of a sort need when the nearest foot is so far from the eye: fine enough for the largest.
+fn Body.net_of(b: Body, all: Sort, what: u32, far: f32, sun: bool) -> u64 {
+    // Seeds and flowers sit up to the length of their stalk nearer than its foot.
+    let top = std.num.max(far - all.tall, 0.0)
+    if what == SEEDS && top > SEEDS_END { return NO_NET }
+    let swells = 1.0 + 0.05 * top
+    let sizes: (f32, f32, f32) = match what {
+        GRASS => (all.tall, all.wide * faces(far), far),
+        SEEDS => (0.0324, 0.0111, top),
+        PETALS => (0.0352 * swells, all.wide * swells, top),
+        HEARTS => (0.017 * swells, 0.0, top),
+        _ => (all.tall, 0.0175 * faces(far), far),
+    }
+    let (long, wide, away) = sizes
+    let points = b.points(sun, away)
+    let (each, least) = b.needs(what, sun)
+    let rows = std.num.max(each * std.f32.sqrt(long * points), least.to_f32())
+    if what == HEARTS { return ball_for(rows) }
+    let little = what == SEEDS || what == PETALS
+    let most: (u64, f32) = if little { (1, 12.0) } else { (2, 26.0) }
+    b.meadow.net_for[std.num.min(across_of(wide * points), most.0) * LONGEST + std.f32.ceil(std.num.min(rows, most.1)).to_u64()]
+}
+
+/// How many blades of a tuft are drawn as far out as `r`, as `thinned` has it.
+fn Body.standing_in(b: Body, r: f32, far: f32) -> u64 {
+    let share = THIN_WIDE * (1.0 + 0.11 * r) * b.points(false, far)
+    std.num.min(std.f32.ceil(6.0 * std.num.clamp(share, 0.3333, 1.0) + 1.0).to_u64(), 6)
+}
+
+/// `bare` leaves out all but the soil and the first plant.
+fn Body.meadow(b: Body, mut list: stage.List, program: u32, lens: f32, bare: bool) {
+    let sun = lens > 0.5
+    let sees = sides(b.lenses[0])
+    let falls = sides(b.lenses[1])
+    let away = growth.length(b.eye)
+    // The first plant: its own three blades, the shoots at its foot, and the tufts of its runners.
+    for part in [(0u32, 3u32, 0.95f32, 0.1f32), (3, 18, 0.7, 0.1), (21, 84, 0.52, 1.0)] {
+        let (each, least) = b.needs(FIRST, sun)
+        let (across, most): (u64, f32) = if part.0 == 0 { (2, 26.0) } else { (1, 18.0) }
+        let rows = std.num.clamp(each * std.f32.sqrt(part.2 * b.points(false, away - part.3)), least.to_f32(), most)
+        b.lay(mut list, program, lens, FIRST, b.meadow.net_for[across * LONGEST + std.f32.ceil(rows).to_u64()], 1, FEWS, part.0, part.1)
+    }
+    if !bare {
+        b.patches(mut list, program, sun, if sun { falls } else { sees }, sees)
+        b.lay(mut list, program, lens, RUN, RUNNER_NET, 1, FEWS, 0, RUNNERS)
+        if b.grown < 0.6 && away < 5.0 {
+            let first = FIRSTS
+            for i in 0..2 {
+                let points = b.points(sun, away - (if i == 0 { CLOSE } else { SPREAD }))
+                let all = b.meadow.crumbs[i].len().to_u32()
+                let from: u32 = 0
+                while from < all {
+                    let many = std.num.min(std.num.max(from, 40), all - from)
+                    let net = ball_for(b.needs(CRUMBS, sun).0 * std.f32.sqrt(2.0 * b.meadow.crumbs[i][from.to_u64()] * points))
+                    b.lay(mut list, program, lens, CRUMBS, net, 1, FEWS, first + from, many)
+                    from += many
+                }
+                first += all
+            }
+        }
+    }
+    if !sun { b.soil(mut list, program, sees) }
+}
+
+/// Everything that stands by numbers. What needs the same net goes in one draw.
+fn Body.patches(b: Body, mut list: stage.List, program: u32, sun: bool, falls: [Side; 5], sees: [Side; 5]) {
+    // The growth runs a little ahead of itself in places, but never this far.
+    let come = std.num.min(wave(b.grown + 0.09) + 0.1, if sun { SHADED } else { EDGE })
+    let who: Vec<u32> = []
+    let draws: Vec<[u32; 4]> = []
+    let still = [0.0f32, 0.0, 0.0]
+    for kind: u64 in 0..3 {
+        if kind == 2 && b.grown < 0.4 { break }
+        let stand = b.meadow.stands[kind]
+        let more = if kind == 0 { 0.0 } else { HEADS }
+        // Every sort that can be seen: its number, how far off it is, and how many of its bunches are wanted.
+        let near: Vec<(u64, f32, u32)> = []
+        for i in 0..stand.patches.len() {
+            let p = stand.patches[i]
+            if p.begins > come || !seen(falls, p.x, p.z, p.feet + p.tall + more, p.low - DIPS, p.high + p.tall + more, still) { continue }
+            let far = level(std.num.max(level(p.x - b.eye[0], p.z - b.eye[2]) - p.feet, 0.0), std.num.max(b.eye[1] - p.high, 0.0))
+            let last = if kind == 0 { b.standing_in(p.begins + 2.0 * p.feet, far) - 1 } else { 0 }
+            for k in p.first..p.first + p.count {
+                let one = stand.sorts[k.to_u64()]
+                let out = p.feet + one.tall + more
+                let high = p.high + one.tall + more
+                if !seen(falls, p.x, p.z, out, p.low - DIPS, high, still) { continue }
+                // Shade that falls beside the picture is not needed either.
+                if sun && !seen(sees, p.x, p.z, out, p.low - DIPS, high, growth.scale(b.sun, (p.low - high - 0.4) / b.sun[1])) { continue }
+                near.push((k.to_u64(), far, one.upto[last]))
+            }
+        }
+        let things: Vec<u32> = if kind == 0 { [GRASS] } else if kind == 1 { [STALKS, SEEDS] } else { [FLOWERS, PETALS, HEARTS] }
+        for what in things {
+            let nets = [b.net_of(stand.sorts[one.0], what, one.1, sun) for one in near]
+            // The finest first: they are nearest, and what they hide need not be painted.
+            let many: [u32; 26] = [0; 26]
+            for i in 0..nets.len() { many[nets[i]] += near[i].2 }
+            let next: [u64; 26] = [0; 26]
+            let from = who.len()
+            for back in 1..=RUNNER_NET {
+                let net = RUNNER_NET - back
+                next[net] = from
+                if many[net] > 0 { draws.push([what, net.to_u32(), from.to_u32(), many[net]]) }
+                from += many[net].to_u64()
+            }
+            who.reserve(from - who.len())
+            while who.len() < from { who.push(0) }
+            for i in 0..nets.len() {
+                if nets[i] == NO_NET { continue }
+                let first = stand.sorts[near[i].0].first
+                let at = next[nets[i]]
+                for n in first..first + near[i].2 {
+                    who[at] = if kind == 0 { n } else { stand.who[n.to_u64()] }
+                    at += 1
+                }
+                next[nets[i]] = at
+            }
+        }
+    }
+    if who.len() == 0 { return }
+    list.fill_words(who_(sun), 0, who)
+    list.bind(3, BLADES)
+    for d in draws {
+        let per = if d[0] == GRASS { BUNCH } else if d[0] == SEEDS { SEEDS_EACH } else if d[0] == PETALS { PETALS_EACH } else { 1 }
+        b.lay(mut list, program, if sun { 1.0 } else { 0.0 }, d[0], d[1].to_u64(), per, meadows(sun), d[2], d[3])
+    }
+}
+
+/// The ground is cut into rings as well as slices, and pieces that follow each other go in one draw.
+const RINGS: u32 = 5
+
+fn Body.soil(b: Body, mut list: stage.List, program: u32, sees: [Side; 5]) {
+    // How far out the ground goes at this moment, more or less, as `rim` has it.
+    let rim = std.num.min(1.5 + 1.25 * std.num.max(wave(b.grown + 0.03), 0.0), MEADOW + 3.0) * 1.05
+    let from: u32 = 0
+    for n in 0..=RINGS * SECTORS {
+        if n < RINGS * SECTORS && piece_seen(n / SECTORS, n % SECTORS, rim, sees) { continue }
+        b.lay(mut list, program, 0.0, SOIL, SOIL_NET, 1, FEWS, from, n - from)
+        from = n + 1
+    }
+}
+
+fn piece_seen(ring: u32, slice: u32, rim: f32, sees: [Side; 5]) -> bool {
+    // The outer edge is round, so its corners are taken a little further out.
+    let near = rim * std.f32.pow(ring.to_f32() / RINGS.to_f32(), 1.8) * 0.9
+    let far = rim * std.f32.pow((ring + 1).to_f32() / RINGS.to_f32(), 1.8) * 1.1
+    // Inside it is a hill, and at the rim it falls away.
+    let low: f32 = if ring + 1 == RINGS { -20.0 } else { -4.0 }
+    for q in sees {
+        let most: f32 = -1000.0
+        for k: u32 in 0..3 {
+            let a = (slice.to_f32() + k.to_f32() * 0.5) * 2.0 * std.f32.PI / SECTORS.to_f32()
+            let along = q.x * std.f32.cos(a) + q.z * std.f32.sin(a)
+            most = std.num.max(most, std.num.max(along * near, along * far) + q.off + std.num.max(q.y * 4.5, q.y * low))
+        }
+        if most < 0.0 { return false }
+    }
+    true
+}

@@ -1,0 +1,60 @@
+namespace body
+
+/// The skin of the ground and of a stump, and the cushion of moss that swells on it. It lies in a picture of its own, two rows for each row of the net.
+/// The first tufts stand on bare bark, and only then does the cushion close under them.
+fn hull() -> shade.Piece {
+    shade.piece("hull", [spine()], shade.Glsl"""
+        uniform sampler2D t3_hull;
+        ivec2 size_;
+        vec4 look_(ivec2 c, int part) {
+          c = ivec2((c.x + size_.x - 1) % (size_.x - 1), clamp(c.y, 0, size_.y - 1));
+          return texelFetch(t3_hull, ivec2(c.x, c.y * 2 + part), 0);
+        }
+        vec3 place(ivec2 c) {
+          vec4 a = look_(c, 0), b = look_(c, 1);
+          return a.xyz + normalize(vec3(a.x, 0.12 + 2.5 * abs(b.w), a.z)) * b.y * smoothstep(0.0, 0.3, time.x - b.x);
+        }
+        void main() {
+          size_ = textureSize(t3_hull, 0) / ivec2(1, 2);
+          ivec2 c = ivec2(gl_VertexID % size_.x, gl_VertexID / size_.x);
+          vec4 a = look_(c, 0), b = look_(c, 1);
+          vec3 up = place(c + ivec2(0, 1)) - place(c - ivec2(0, 1)), round_ = place(c + ivec2(1, 0)) - place(c - ivec2(1, 0));
+          float age = time.x - b.x - 0.075;
+          bool green = age > 0.0 && b.w > -1.5;
+          s_normal = normalize(cross(up, round_) + vec3(0.0, 1e-9, 0.0));
+          s_along = normalize(up + vec3(0.0, 1e-7, 0.0));
+          s_skin = b.w < 0.0 ? vec4(a.z, a.x, 0.5, 1.0) : vec4(a.w, float(c.x) / float(size_.x - 1), length(a.xz), b.w);
+          s_life = green ? vec4(age, smoothstep(0.0, 0.2, age), b.z, 0.3) : vec4(time.x + 1.0, 1.0, b.z, 0.0);
+          s_who = vec2(green ? 11.0 : b.w < 0.0 ? 14.0 : 0.0, 0.0);
+          show_(place(c), passed_at(0, a.w, 0.0), true);
+        }
+        """)
+}
+
+/// So many corners has a tuft: six small leaves of three triangles.
+const TUFT: u32 = 54
+
+/// A tuft of moss is a star of small leaves that opens as it comes up through the cushion.
+/// Each leaf has two corners at its foot, two half way and one at its tip, and `corners` says which of them its triangles take.
+fn moss() -> shade.Piece {
+    shade.piece("moss", [spine(), hung()], shade.Glsl"""
+        const int corners[9] = int[9](0, 1, 2, 1, 3, 2, 2, 3, 4);
+        void main() {
+          int leaf = gl_VertexID / 9, c = corners[gl_VertexID % 9];
+          float v = float(c / 2) * 0.5, u = c == 4 ? 0.0 : float(c % 2) * 2.0 - 1.0;
+          float age = time.x - o_place.z, life = clamp(age / o_place.w, 0.0, 1.0), turn = (float(leaf) + o_off.w * 6.0) * 1.0472 + float(leaf % 2) * 0.3;
+          vec3 up = normalize(o_toward.xyz + 0.5 * (fract(o_off.w * vec3(17.0, 31.0, 53.0)) - 0.5)), a = normalize(cross(up, o_face.xyz));
+          vec3 out_ = a * cos(turn) + cross(up, a) * sin(turn), over = cross(up, out_);
+          float tilt = mix(0.12, 1.0, life), size = o_toward.w * mix(0.15, 1.0, life);
+          vec3 leafy = out_ * sin(tilt) * v + up * (cos(tilt) * v + v * (1.0 - v) * 0.6 + 0.175 + 0.0875 * float(leaf % 3));
+          vec3 passed = passed_at(int(o_place.x), o_place.y, v * size);
+          Spot s = spot(int(o_place.x), o_place.y, passed);
+          s_normal = normalize(up * sin(tilt) - out_ * cos(tilt) + 0.35 * over * u + 0.6 * o_toward.xyz);
+          s_along = normalize(out_ * sin(tilt) + up * cos(tilt));
+          s_skin = vec4(v * size, u, v, 0.1 * size);
+          s_life = vec4(age, life, o_more.y * mix(0.5, 1.0, v), 0.6);
+          s_who = vec2(11.0, o_off.w);
+          show_(s.at + o_off.xyz + o_toward.xyz * o_more.x * smoothstep(0.0, 0.3, age) + size * (leafy + over * u * (0.14 - 0.12 * v)), passed, life > 0.0);
+        }
+        """)
+}

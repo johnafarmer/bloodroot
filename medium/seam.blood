@@ -1,0 +1,61 @@
+// Where one medium meets another. A front only says how far it has come. What arrives decides how it gets there:
+//   ink wicks along the veins and leaves a wet edge that dries,
+//   squares crystallise one by one, whole squares of the grid only,
+//   living sap runs ahead in the veins as light, and fresh tissue ripens behind it.
+// All of it lies within one width of the seam before and behind the front, so nothing stays behind.
+namespace medium
+
+// Notes on its text, which travels to the card without them:
+// - `margin`: Whole squares only. What is left over lies half on either side of the picture.
+/// The grid of pixel art.
+fn grid() -> shade.Piece {
+    shade.piece("grid", [body.frame()], shade.Glsl"""
+        uniform sampler2D t5_grain;
+        float dice(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+        float cell() { return screen_.z; }
+        vec2 margin() { return floor(mod(screen_.xy, cell()) * 0.5); }
+        vec2 cell_of(vec2 point) { return floor((point - margin()) / cell()); }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - `old`: What stood here before, and how fresh the change is: 1 on the front, 0 where it is over.
+// - `next`: What comes next, and how near it is: 0 far off, 1 on the front.
+// - `seam_at`: `lead` is where the change runs ahead, such as a vein, and `rough` is chance, both 0 to 1.
+// - A square changes as one: it asks at its own middle.
+fn seam() -> shade.Piece {
+    shade.piece("seam", [grid()], shade.Glsl"""
+        struct Seam {
+          int now;
+          int old;
+          float fresh;
+          int next;
+          float near_;
+        };
+
+        Seam seam_at(vec3 passed, float lead, float rough) {
+          Seam s = Seam(int(mediums.x + 0.5), 0, 0.0, 0, 0.0);
+          vec2 square = cell_of(gl_FragCoord.xy), to = (square + 0.5) * cell() + margin() - gl_FragCoord.xy;
+          vec3 gx = dFdx(passed), gy = dFdy(passed);
+          s.old = s.now;
+          for (int i = 0; i < 3; ++i) {
+            int comes = int(mediums[i + 1] + 0.5);
+            if (passed[i] < -front.w * 2.0 || comes == s.now) continue;
+            float e = passed[i] / front.w, ahead = 0.42 * lead + 0.7 * (rough - 0.5);
+            if (comes == PIXEL || s.now == PIXEL) {
+              e = (passed[i] + clamp(gx[i] * to.x + gy[i] * to.y, -front.w, front.w)) / front.w;
+              ahead = 0.62 * (dice(square + 7.0) + 0.7 * dice(floor(square * 0.5) + 31.0) - 0.85);
+            }
+            e += ahead;
+            if (e > 0.0) {
+              s.old = s.now; s.now = comes; s.near_ = 0.0;
+              s.fresh = clamp(1.0 - e / (1.0 + ahead), 0.0, 1.0);
+            } else {
+              s.next = comes;
+              s.near_ = clamp(1.0 + e / (1.0 - ahead), 0.0, 1.0);
+            }
+          }
+          return s;
+        }
+        """)
+}

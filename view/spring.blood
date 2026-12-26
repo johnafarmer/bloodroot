@@ -1,0 +1,27 @@
+// Whatever follows a hand follows it like something alive: it leans in, and swings once or twice when it is let go.
+namespace view
+
+@derive(Copy)
+struct Spring {
+    at: f32
+    speed: f32
+    goal: f32
+}
+
+fn Spring.rest(at: f32) -> Spring { Spring { at, speed: 0.0, goal: at } }
+
+/// Goes on by `passed` seconds, the same way however they are cut into steps. `quick` is in turns of the spring, and `damp` below 1 lets it swing past.
+fn Spring.step(mut s: Spring, passed: f32, quick: f32, damp: f32) {
+    let off = s.at - s.goal
+    let wave = quick * std.f32.sqrt(1.0 - damp * damp)
+    let turn = (s.speed + damp * quick * off) / wave
+    let left = std.f32.exp(-damp * quick * passed)
+    let c = std.f32.cos(wave * passed)
+    let n = std.f32.sin(wave * passed)
+    let now = left * (off * c + turn * n)
+    s.at = s.goal + now
+    s.speed = left * wave * (turn * c - off * n) - damp * quick * now
+    if std.f32.abs(now) < 0.0005 && std.f32.abs(s.speed) < 0.002 { s = Spring.rest(s.goal) }
+}
+
+fn Spring.moving(s: Spring) -> bool { s.at != s.goal || s.speed != 0.0 }

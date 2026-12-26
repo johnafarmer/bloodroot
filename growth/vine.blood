@@ -1,0 +1,76 @@
+// A passion vine takes an old forked hazel pole that has stood there bare.
+namespace growth
+
+// Free shoots lean out to every side and hang at their ends. Which stem and how far up it, which way, how long, when it arrives, and how steeply it sets out.
+const SIDES: [[f32; 6]; 15] = [
+    [0.0, 0.03, 2.5, 0.56, 0.56, 0.4], [0.0, 0.08, 0.4, 0.62, 0.66, 0.4], [0.0, 0.24, 2.9, 0.80, 0.75, 0.5], [0.0, 0.32, 0.25, 0.62, 0.82, 0.6], [0.0, 0.46, 3.3, 0.78, 0.84, 0.6], [0.0, 0.54, 0.7, 0.50, 0.90, 0.5],
+    [0.0, 0.64, 2.8, 0.66, 0.92, 0.7], [0.0, 0.78, 3.5, 0.52, 0.95, 0.8], [0.0, 0.88, 0.5, 0.40, 0.97, 0.8], [0.0, 0.28, 4.6, 0.60, 0.80, 0.5], [0.0, 0.58, 5.2, 0.52, 0.90, 0.6], [1.0, 0.25, 5.8, 0.60, 0.90, 0.5],
+    [1.0, 0.56, 5.3, 0.46, 0.94, 0.6], [1.0, 0.72, 5.9, 0.50, 0.97, 0.7], [1.0, 0.90, 0.3, 0.34, 0.99, 0.8],
+]
+
+// Flowers: which stem and how far up it, which way they look, how far they stand out, how large they are, and when they come and open.
+const BLOOMS: [[f32; 8]; 9] = [
+    [0.0, 0.50, 1.85, 0.25, 0.30, 0.27, 0.46, 0.66], [0.0, 0.88, 1.95, 0.45, 0.24, 0.23, 0.58, 0.76], [1.0, 0.45, 1.10, 0.40, 0.24, 0.24, 0.62, 0.82], [0.0, 0.15, 1.15, 0.20, 0.30, 0.22, 0.66, 0.88],
+    [1.0, 0.93, 1.30, 0.90, 0.14, 0.19, 0.76, 0.98], [0.0, 0.70, 0.95, 0.40, 0.20, 0.17, 0.78, 1.07], [0.0, 0.16, 2.55, 0.35, 0.34, 0.19, 0.70, 0.95], [0.0, 0.62, 4.70, 0.30, 0.28, 0.23, 0.60, 0.80], [0.0, 0.76, 2.70, 0.50, 0.24, 0.16, 0.82, 1.12],
+]
+
+fn vine(seed: u32) -> Plant {
+    let c = Chance.of(seed)
+    let p = Plant.new()
+    let dead = Shoot { kind: WOOD, from: ALWAYS, until: ALWAYS, give: 0.0, ..SHOOT }
+    let pole = p.shoot(mut c, Shoot { toward: [-0.10, 1.0, 0.02], long: 1.95, many: 60, thick: 0.060, thin: 0.026, droop: 0.35, wander: 0.45, ..dead })
+    let arm = p.shoot(mut c, Shoot { parent: pole, joint: 0.92, toward: [0.72, 0.8, 0.10], long: 0.95, many: 36, thick: 0.040, thin: 0.017, rise: 0.5, wander: 0.6, ..dead })
+    let _ = p.shoot(mut c, Shoot { parent: pole, joint: 0.62, toward: [-0.9, 0.5, 0.25], long: 0.34, many: 14, thick: 0.022, thin: 0.012, wander: 0.8, ..dead })
+    let green = Shoot { search: 0.10, thick: 0.021, thin: 0.006, ..SHOOT }
+    // Two seedlings break the soil before the pole. The first finds it at once, and the other fills in low behind it.
+    let (here, there) = ([0.14f32, -0.05, 0.13], [-0.16f32, -0.05, 0.15])
+    p.mound(0.44, [here, there], c.between(0.0, 50.0))
+    p.tufts(mut c)
+    p.litter(mut c, 22, 0.08, 0.46)
+    p.verge(mut Chance.of(seed ^ 24301), 40, 0.17)
+    let first = p.sprout(mut c, here, [-0.32, 1.0, -0.12], 0.33, 0.15, 0.0)
+    let second = p.sprout(mut c, there, [0.35, 1.0, -0.1], 0.25, 0.13, 0.03)
+    let foot = p.axes[first.to_u64()].end()
+    let main = p.climb(Shoot { parent: first, joint: foot, from: 0.08, until: 0.60, flushes: 5.0, give: 0.10, search: 0.14, ..green }, pole, 0.27, 2.10, 0.9, 3.8)
+    let long = p.axes[main.to_u64()].end()
+    let fork = mix(foot, long, 0.42)
+    let other = p.climb(Shoot { parent: main, joint: fork, from: 0.30, until: 0.80, flushes: 4.0, thick: 0.015, give: 0.12, ..green }, arm, 1.0, 1.98, 2.0, 2.6)
+    let high = p.axes[other.to_u64()].end()
+    let low = p.axes[second.to_u64()].end()
+    let behind = p.climb(Shoot { parent: second, joint: low, from: 0.13, until: 0.66, flushes: 4.0, thick: 0.015, give: 0.10, ..green }, pole, 0.18, 1.02, 2.6, -1.7)
+    p.dress(mut c, main, Dress { from: foot + 0.05, to: long * 0.985, gap: 0.044, large: 0.30, small: 0.13, form: 1.0, hands: 0.45, outward: 1.1 })
+    p.dress(mut c, other, Dress { from: fork + 0.12, to: high - 0.02, gap: 0.05, large: 0.25, small: 0.12, form: 0.8, hands: 0.4, outward: 1.0 })
+    p.dress(mut c, behind, Dress { from: low + 0.06, to: p.axes[behind.to_u64()].end() - 0.01, gap: 0.05, large: 0.27, small: 0.13, form: 0.5, hands: 0.6, outward: 1.1 })
+    for d in SIDES {
+        let (parent, joint) = if d[0] == 0.0 { (main, mix(foot, long, d[1])) } else { (other, mix(fork, high, d[1])) }
+        let _ = p.branch(mut c, Shoot {
+            parent, joint, toward: along([0.0, d[5], 0.0], ahead(d[2]), 1.0), long: d[3], thick: 0.011, thin: 0.004, until: d[4], rise: 1.2, droop: -4.5, wander: 1.4, give: 0.22, ..green
+        }, Dress { from: 0.06, to: 0.0, gap: 0.046, large: 0.23, small: 0.09, form: 0.7, hands: 0.35, outward: 0.1 })
+    }
+    for d in BLOOMS {
+        let (parent, joint) = if d[0] == 0.0 { (main, mix(foot, long, d[1])) } else { (other, mix(fork, high, d[1])) }
+        p.flower(mut c, parent, joint, unit(along([0.0, d[3], 0.0], ahead(d[2]), 1.0)), d[4], d[5], d[6], d[7])
+    }
+    // Tendrils feel for the pole, the arm and the dead twig, ahead of the tip that needs them.
+    for i in 0..13 {
+        let u = 0.10 + i.to_f32() * 0.066
+        let arm_ = i % 3 == 2
+        let (parent, joint) = if arm_ { (other, mix(fork, high, u)) } else { (main, mix(foot, long, u)) }
+        let s = p.at(parent, joint)
+        let (hold, base) = if arm_ { (arm, 0.92 + 0.95 * u) } else { (pole, 1.95 * u) }
+        let on = p.at(hold, base + 0.24)
+        let to = along(on.at, ahead(s.lean + 0.7), on.radius + 0.03)
+        if p.veils(to) || p.veils(blend(s.at, to, 0.5)) { continue }
+        p.tendril(parent, joint, to, scale(ahead(s.lean + 0.35), 0.045), s.birth + 0.05, 0.09)
+    }
+    for i in 0..9 {
+        // And some find nothing but air.
+        let joint = mix(foot, long, 0.03 + 0.105 * i.to_f32())
+        let s = p.at(main, joint)
+        let to = add(s.at, along([0.0, c.between(0.05, 0.25), 0.0], ahead(s.lean + c.between(-0.8, 0.8)), c.between(0.28, 0.42)))
+        if p.veils(to) || p.veils(blend(s.at, to, 0.6)) { continue }
+        p.tendril(main, joint, to, [0.0, -0.03, 0.0], s.birth + 0.03, 0.10)
+    }
+    p.settle()
+    p
+}

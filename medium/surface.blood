@@ -1,0 +1,75 @@
+// Paints what a body hands over, in the medium that place is in, and says in `about` what the finish has to know of it.
+//
+// `look`   the color as it will be seen
+// `about`  who it is, how strongly a seam works here, how heavy its ink lines are (0 for a medium without them, a trace for a blade without a line), whether squares are made of it
+//
+// A new medium has a line in `painted`, a piece in the list of `surface`, and the two last numbers of `about`. SHAPE.md lists every other place that has to learn of it.
+namespace medium
+
+// Notes on its text, which travels to the card without them:
+// - The mound sinks away at its rim. It crumbles there, thins out like a wash, or ends in scattered squares.
+// - `solid`: A wash of soil is thin, and it runs out into whatever lies behind it, an air or a page. So it is as dark as that, and its last bit is all shade.
+// - Sap runs in as light and sinks into the tissue.
+// - Ink drawn ahead through the veins, and the tissue round them paling.
+/// `shape` is the one of a body's shapes that it paints.
+fn surface(shape: u32) -> shade.Piece {
+    let crumbles = shape == body.HULL
+    let meadow = shape == body.FIELD
+    shade.piece("surface", [body.frame(), body.surface_in(), place(), seam(), living(), storybook(), pixel()], shade.Glsl"""
+        layout(location = 0) out vec4 look;
+        layout(location = 1) out vec4 about;
+
+        vec3 painted(int medium, Place p, Seam s) {
+          if (medium == STORYBOOK) return storybook(p, s.fresh);
+          if (medium == PIXEL) return pixel(p, s.fresh);
+          return living(p, s.fresh);
+        }
+
+        void main() {
+          Place p = here();
+          bool earth = $crumbles && (p.kind == GROUND || p.kind == MOSS);
+          float rough = texture(t5_grain, p.skin * 1.3 + 0.37).r;
+          Seam s = seam_at(s_passed, max(p.rib, p.vein), rough);
+          if ($meadow && s.now == PIXEL && (p.kind != GROUND || p.own != 0.5) && (p.kind != BLADE || dot(s_at.xz, s_at.xz) > 0.16)) discard;
+          float solid = 1.0;
+          if (earth) {
+            float left = clamp((s_at.y + 0.064) / 0.075, 0.0, 1.0);
+            left *= left;
+            vec4 g = texture(t5_grain, s_at.xz * (s.now == STORYBOOK ? 1.1 : 4.0));
+            float holds = s.now == PIXEL ? 0.08 + 0.55 * dice(floor(s_at.xz * 60.0) + 400.0) : s.now == STORYBOOK ? 0.15 + 0.4 * g.b + 0.2 * texture(t5_grain, s_at.xz * 6.0).g : 0.02 + 0.28 * g.r + 0.48 * texture(t5_grain, s_at.xz * 1.2).g;
+            if (s.now == STORYBOOK) {
+              solid = smoothstep(holds - 0.14, holds + 0.80, left) * (p.kind == MOSS ? 0.90 : 0.70);
+              if (solid < 0.004) discard;
+            } else if (left < holds) discard;
+          }
+          vec3 c = painted(s.now, p, s);
+          if (solid < 1.0) c *= mix(vec3(0.56, 0.68, 0.60), vec3(1.0), smoothstep(0.10, 0.66, solid));
+          float work = 0.0;
+          if (s.fresh > 0.0) {
+            float f = s.fresh;
+            if (s.now == LIVING) {
+              float run = max(max(p.rib, p.vein), 0.25) * f * f + pow(f, 10.0);
+              c = 1.0 - (1.0 - c) * (1.0 - clamp(vec3(0.85, 0.90, 0.30) * run, 0.0, 1.0));
+              work = f * f;
+            } else if (s.now == STORYBOOK) work = f;
+            else work = f;
+          }
+          if (s.near_ > 0.0) {
+            float near_ = s.near_ * s.near_;
+            if (s.next == STORYBOOK && s.now == LIVING) {
+              c = mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))) * vec3(1.02, 1.0, 0.9), near_ * 0.6);
+              c = mix(c, vec3(0.13, 0.14, 0.27), clamp(max(p.rib, p.vein) * near_ * 1.6, 0.0, 0.92));
+            } else if (s.next == LIVING) {
+              c = mix(c, vec3(0.88, 0.95, 0.38), clamp(max(p.rib, p.vein) * near_ * 1.5, 0.0, 0.95));
+              work = max(work, near_ * 0.4);
+            }
+          }
+          look = vec4(c, 1.0) * ($meadow && s.now == LIVING ? clear_() : solid);
+          float who = axis_(p.kind) ? 0.06 + 0.10 * p.own : p.kind == MOSS ? 0.18 : (p.kind == GROUND && !p.litter) || p.kind == BLADE ? 0.22 : p.wide < 0.8 * cell() ? (p.kind == LEAF ? 0.20 : 0.22) : 0.25 + 0.75 * p.own;
+          about = vec4(who, work, s.now == STORYBOOK ? max(pen(p), $meadow ? 0.0079 : 0.0) : 0.0, s.now == PIXEL ? (massed(p) >= 0.5 ? 0.7 : 1.0) : 0.0) * solid;
+        }
+        """)
+}
+
+/// Things that throw shade need no paint.
+fn cast() -> shade.Piece { shade.piece("cast", [], "void main() {}") }

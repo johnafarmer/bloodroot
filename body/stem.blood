@@ -1,0 +1,24 @@
+namespace body
+
+/// Corners around one ring. The first and the last lie on each other.
+pub const AROUND: u32 = 12
+
+/// The skin of an axis. A ring that is not born yet waits at the tip.
+fn stem() -> shade.Piece {
+    shade.piece("stem", [spine()], shade.Glsl"""
+        layout(location = 0) in vec3 corner;
+        void main() {
+          int axis = int(corner.x);
+          float sap = min(corner.y, tip_of(axis)), turn = corner.z * 6.28318530718;
+          vec3 passed = passed_at(axis, sap, 0.0);
+          Spot s = spot(axis, sap, passed);
+          vec3 out_ = cos(turn) * s.side + sin(turn) * cross(s.along, s.side);
+          s_normal = out_;
+          s_along = s.along;
+          s_skin = vec4(sap, corner.z, s.radius, 0.0);
+          s_life = vec4(s.age, 1.0, s.open, 0.0);
+          s_who = vec2(texelFetch(t1_axes, ivec2(axis, 1), 0).x, float(axis));
+          show_(s.at + out_ * s.radius, passed, true);
+        }
+        """)
+}

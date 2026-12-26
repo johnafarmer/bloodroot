@@ -1,0 +1,176 @@
+// The field in small patches. Each knows which of its numbers have something standing there, how large it gets and where it is, so a frame asks for little else.
+namespace body
+
+@derive(Copy)
+struct Patch {
+    /// Its middle on the ground, how far from it the feet stand, and between which heights.
+    x: f32
+    z: f32
+    feet: f32
+    low: f32
+    high: f32
+    /// The longest that grows here.
+    tall: f32
+    /// How near it comes to the first plant.
+    begins: f32
+    /// Where its sorts lie.
+    first: u32
+    count: u32
+}
+
+/// What is about as long as each other in one patch, so that all of it can have the same net.
+@derive(Copy)
+struct Sort {
+    /// How long the longest is, and how wide the widest. For flowers it is their petals that are so wide.
+    tall: f32
+    wide: f32
+    /// Where its bunches lie. Those with the first blades of the tufts come first, then those with the second, and `upto` says how many there are up to each.
+    first: u32
+    upto: [u32; 6]
+}
+
+/// One kind of things that stand by numbers. In `who` the slice stands above a number, and above that which blade of its tuft it is.
+struct Stand {
+    patches: Vec<Patch>
+    sorts: Vec<Sort>
+    who: Vec<u32>
+    /// So many numbers make one bunch. It is asked for as one, and what is missing in its last one is NOBODY.
+    bunch: u32
+}
+
+const NOBODY: u32 = 8388607
+/// So many blades lie in one net, and their numbers in one point of a picture.
+const BUNCH: u32 = 4
+/// So many patches lie side by side in one slice, and so many blades stand in all of them, more or less. Close to the first plant, where the eye comes near, they are smaller.
+const BESIDE: u32 = 4
+const PATCH: u32 = 384
+/// So many sorts at most make a patch, and where one ends and the next begins.
+const SORTS: u64 = 3
+const SHORT: [f32; 2] = [0.15, 0.25]
+/// How far a flower or a seed reaches past its stalk, and how far below its feet a blade begins.
+const HEADS: f32 = 0.08
+const DIPS: f32 = 0.05
+
+/// One thing, a little larger than the card makes it, because the two do not round alike.
+@derive(Copy)
+struct Spot {
+    x: f32
+    z: f32
+    tall: f32
+    wide: f32
+    who: u32
+}
+
+/// Adds the blades of a tuft.
+fn blades(h: Hills, sector: u32, n: u32, luck: [f32; 3], p: [f32; 2], mut all: Vec<Spot>) {
+    let r = level(p[0], p[1])
+    for k in 0..CLUMP {
+        let m = dice(sector, n, k)
+        let o = dice(sector + 77, n, k)
+        let a = m[0] * 2.0 * std.f32.PI
+        let out = std.f32.sqrt(m[1]) * (0.03 + 0.05 * luck[2] + 0.02 * r)
+        let (x, z) = (p[0] + std.f32.cos(a) * out, p[1] + std.f32.sin(a) * out)
+        if r < 0.099 || o[2] < std.f32.smoothstep(24.0, 35.0, r) - 0.001 || h.at(x * 2.1 + 90.0, z * 2.1 + 90.0) * 0.75 + 0.25 * luck[2] < 0.239 { continue }
+        let low = o[0] <= 0.3
+        let broad = luck[2] * 0.5 + h.at(x * 0.9 + 17.0, z * 0.9 + 17.0) * 0.5 + 0.12 * o[1] > 0.619
+        let tall = h.depth(x, z) * growth.mix(0.303, 0.606, m[2] * m[2]) * (if low { 0.5 } else { 1.0 }) * (if broad { 0.82 } else { 1.0 })
+        let wide = growth.mix(0.0052, 0.0092, o[1]) * (if broad { 1.9 } else if low { 1.54 } else { 1.0 }) * (1.0 + 0.11 * r)
+        all.push(Spot { x, z, tall, wide, who: k * 1048576 + sector * 65536 + n })
+    }
+}
+
+/// Adds a stalk, if one stands there.
+fn stalk_(h: Hills, each: u32, sector: u32, n: u32, luck: [f32; 3], p: [f32; 2], mut all: Vec<Spot>) {
+    let r = level(p[0], p[1])
+    let flower = each == FLOWER_EACH
+    let k: f32 = if flower { 0.8 } else { 0.5 }
+    let drift = h.at(p[0] * k + each.to_f32(), p[1] * k + each.to_f32())
+    if drift + 0.3 * (luck[2] - 0.5) < (if flower { 0.519 } else { 0.529 }) || r < 0.419 || r > 21.01 { return }
+    all.push(Spot { x: p[0], z: p[1], tall: h.depth(p[0], p[1]) * (if flower { 0.73 } else { 1.01 }), wide: if luck[2] > 0.619 { 0.0367 } else { 0.012 }, who: sector * 65536 + n })
+}
+
+/// Everything that stands by numbers, `each` blades to one of them, out to the end of the field.
+fn Stand.of(h: Hills, each: u32) -> Stand {
+    let s = Stand { patches: [], sorts: [], who: [], bunch: if each == CLUMP { BUNCH } else { 1 } }
+    let luck_of: u32 = if each == CLUMP { 1000 } else { 2000 + each }
+    let all = (standing(if each == CLUMP { EDGE } else { 21.1 }) / (each * SECTORS).to_f32()).to_u32()
+    let most = PATCH / each
+    for sector: u32 in 0..SECTORS {
+        let from: u32 = 0
+        while from < all {
+            let to = std.num.min(from + std.num.clamp(from / 3, most / 6 + 1, most), all)
+            let beside: [Vec<Spot>; 4] = [[], [], [], []]
+            for n in from..to {
+                let l = dice(sector, n, luck_of)
+                let (across, p) = stands(sector, n.to_f32(), each.to_f32(), l)
+                let side = std.num.min((across * BESIDE.to_f32()).to_u64(), 3)
+                if each == CLUMP { blades(h, sector, n, l, p, mut beside[side]) } else { stalk_(h, each, sector, n, l, p, mut beside[side]) }
+            }
+            for b in 0..4 { if beside[b].len() > 0 { s.gather(beside[b], each == FLOWER_EACH) } }
+            from = to
+        }
+    }
+    s
+}
+
+fn Stand.gather(mut s: Stand, all: [Spot], flowers: bool) {
+    let (x, z): (f32, f32) = (0.0, 0.0)
+    for one in all {
+        x += one.x / all.len().to_f32()
+        z += one.z / all.len().to_f32()
+    }
+    let p = Patch { x, z, feet: 0.0, low: 100.0, high: -100.0, tall: 0.0, begins: 100.0, first: s.sorts.len().to_u32(), count: 0 }
+    let blades: [Vec<u32>; 18] = [[], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []]
+    let sizes: [[f32; 2]; 3] = [[0.0; 2]; 3]
+    for one in all {
+        let sort: u64 = if flowers { if one.wide > 0.02 { 0 } else { 1 } } else if one.tall < SHORT[0] { 0 } else if one.tall < SHORT[1] { 1 } else { 2 }
+        blades[sort * 6 + (one.who / 1048576).to_u64()].push(one.who)
+        sizes[sort][0] = std.num.max(sizes[sort][0], one.tall)
+        sizes[sort][1] = std.num.max(sizes[sort][1], one.wide)
+        p.tall = std.num.max(p.tall, one.tall)
+        p.feet = std.num.max(p.feet, level(one.x - x, one.z - z))
+        p.begins = std.num.min(p.begins, level(one.x, one.z))
+        let ground = ground_high(one.x, one.z)
+        p.low = std.num.min(p.low, ground)
+        p.high = std.num.max(p.high, ground)
+    }
+    for i in 0..SORTS {
+        if sizes[i][0] == 0.0 { continue }
+        let one = Sort { tall: sizes[i][0], wide: sizes[i][1], first: s.who.len().to_u32() / s.bunch, upto: [0; 6] }
+        for k in 0..6 {
+            for n in blades[i * 6 + k] { s.who.push(n) }
+            one.upto[k] = (s.who.len().to_u32() + s.bunch - 1) / s.bunch - one.first
+        }
+        while s.who.len().to_u32() % s.bunch > 0 { s.who.push(NOBODY) }
+        s.sorts.push(one)
+        p.count += 1
+    }
+    s.patches.push(p)
+}
+
+/// One side of what a lens sees, as a plane that points inward, and how much of a drum's breadth and height counts toward it.
+@derive(Copy)
+struct Side {
+    x: f32
+    y: f32
+    z: f32
+    off: f32
+    out: f32
+    up: f32
+}
+
+fn Side.of(lens: [f32; 16], row: u64, way: f32) -> Side {
+    let (x, y, z) = (lens[3] + way * lens[row], lens[7] + way * lens[4 + row], lens[11] + way * lens[8 + row])
+    Side { x, y, z, off: lens[15] + way * lens[12 + row], out: level(x, z), up: std.f32.abs(y) }
+}
+
+/// The left, right, lower, upper and near side.
+fn sides(lens: [f32; 16]) -> [Side; 5] { [Side.of(lens, 0, 1.0), Side.of(lens, 0, -1.0), Side.of(lens, 1, 1.0), Side.of(lens, 1, -1.0), Side.of(lens, 2, 1.0)] }
+
+/// Whether any part of an upright drum can be seen: its middle on the ground, how far it reaches out, and between which heights it stands. What it does as far as `way` from there counts as well.
+fn seen(all: [Side; 5], x: f32, z: f32, out: f32, low: f32, high: f32, way: [f32; 3]) -> bool {
+    let middle = (low + high) * 0.5
+    let half = (high - low) * 0.5
+    for q in all { if q.x * x + q.y * middle + q.z * z + q.off + out * q.out + half * q.up + std.num.max(q.x * way[0] + q.y * way[1] + q.z * way[2], 0.0) < 0.0 { return false } }
+    true
+}

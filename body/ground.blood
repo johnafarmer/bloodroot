@@ -1,0 +1,71 @@
+// The ground the field stands on. The camera and a finger ask for its height in Blood and the card asks in its own words, from the same numbers.
+namespace body
+
+/// How far out the field goes in the end.
+pub const MEADOW: f32 = 34.0
+/// Long waves that make the hills: how fast each runs over x and over z, where it begins, and how high it is.
+const ROLL: [[f32; 4]; 4] = [[0.17, 0.11, 0.6, 0.34], [-0.13, 0.27, 2.1, 0.24], [0.41, -0.19, 4.0, 0.12], [0.23, 0.52, 1.2, 0.08]]
+/// The wave of growth is at the first plant at BEGUN and at the end of the field so much later.
+const BEGUN: f32 = 0.2
+const TAKES: f32 = 0.56
+const STEEP: f32 = 0.6
+
+/// How far the growth has come by a moment.
+fn wave(grown: f32) -> f32 { STEEP * (std.f32.exp((grown - BEGUN) / TAKES * std.f32.ln(1.0 + MEADOW / STEEP)) - 1.0) }
+
+/// How high the ground is, away from its rim.
+pub fn ground_high(x: f32, z: f32) -> f32 {
+    let far = x * x + z * z
+    let sum: f32 = 0.0
+    for i in 0..ROLL.len() { sum += ROLL[i][3] * std.f32.sin(x * ROLL[i][0] + z * ROLL[i][1] + ROLL[i][2]) - ROLL[i][3] * std.f32.sin(ROLL[i][2]) }
+    let up = std.num.clamp((std.f32.sqrt(far) - 5.0) / 23.0, 0.0, 1.0)
+    sum * far / (far + 14.0) + 2.7 * up * up * (3.0 - 2.0 * up)
+}
+
+fn rolls() -> str {
+    let text = ""
+    for i in 0..ROLL.len() {
+        let r = ROLL[i]
+        text.push(shade.Glsl" s += ${r[3]} * (sin(p.x * ${r[0]} + p.y * ${r[1]} + ${r[2]}) - sin(${r[2]}));")
+    }
+    text
+}
+
+fn ground() -> shade.Piece {
+    let waves = rolls()
+    shade.piece("ground", [frame(), chances()], shade.Glsl"""
+        /// Where the ground ends at this moment. It opens ahead of the growth.
+        float rim() { return min(1.5 + 1.25 * max($STEEP * (exp((time.x + 0.03 - $BEGUN) / $TAKES * log(1.0 + $MEADOW / $STEEP)) - 1.0), 0.0), $MEADOW + 3.0); }
+
+        float ground_high(vec2 p) {
+          float far_ = dot(p, p), r = sqrt(far_), s = 0.0, e = r / rim();
+          $waves
+          e *= e; e *= e * e;
+          // Past the rim it falls away, so the picture ends on a hill and not on a cut.
+          return s * far_ / (far_ + 14.0) + 2.7 * smoothstep(5.0, 28.0, r) - 0.3 * e * rim();
+        }
+
+        /// When the growth gets to a place. It runs out in tongues, and it is late in some spots.
+        float comes(vec2 p) {
+          float r = length(p);
+          return $BEGUN + $TAKES * log(1.0 + r / $STEEP) / log(1.0 + $MEADOW / $STEEP) + min(r, 1.0) * (0.11 * (hills(p * 0.55 + 11.0) - 0.5) + 0.05 * (hills(p * 2.3) - 0.5));
+        }
+
+        /// How far each front has gone past a place on the ground. It gets faster with the distance, or a field would take it a minute. Its edge is ragged.
+        vec3 passed_on(vec2 p, float more) {
+          if (max(front.x, max(front.y, front.z)) < -1000.0) return front.xyz;
+          vec3 way;
+          for (int i = 0; i < 3; ++i) way[i] = 1.8 * log(1.0 + distance(p, origins[i].xz) / 1.8);
+          return front.xyz - way - more - (0.7 * hills(p * 0.9 + 5.0) + 0.35 * hills(p * 3.1) - 0.5) * min(way, 1.0);
+        }
+
+        /// The crumbs of the soil, and the crack the first spear opens in it.
+        float crumbs(vec2 p, float fine) {
+          float r = length(p), lift = smoothstep(0.0, 0.03, time.x) * exp(-r * r * 500.0);
+          float star = abs(sin(atan(p.y, p.x) * 2.5 + 0.8 + 9.0 * r)), crack = lift * (1.0 - smoothstep(0.0, 0.35, star));
+          return fine * (0.03 * hills(p * 9.0) + 0.016 * hills(p * 27.0 + 3.0) + 0.008 * hills(p * 70.0)) + 0.014 * lift - 0.012 * crack;
+        }
+
+        float soil_high(vec2 p, float fine) { return ground_high(p) + crumbs(p, fine) - 0.027 * fine; }
+        """)
+}

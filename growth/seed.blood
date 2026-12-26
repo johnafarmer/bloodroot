@@ -1,0 +1,13 @@
+// Every subject begins here: a number for what it is and a seed for which one.
+namespace growth
+
+pub const VINE: u32 = 0
+pub const STUMP: u32 = 1
+/// The field has no plant in memory. The card builds each blade from its number.
+pub const FIELD: u32 = 2
+
+pub fn grow(subject: u32, seed: u32) -> Plant {
+    if subject == VINE { return vine(seed) }
+    if subject == STUMP { return stump(seed) }
+    Plant.new()
+}

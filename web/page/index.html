@@ -1,0 +1,59 @@
+<!doctype html>
+<!--
+Bloodroot: plants that grow live in a browser, written in the Blood programming language. This one file is the whole page.
+Source, how to build it and every attribute, script and event: https://github.com/johnafarmer/bloodroot
+MIT License. To put a plant on another page, take dist/bloodroot.js from there and write:
+<script type="module" src="bloodroot.js"></script> <blood-root subject="vine" medium="living" autoplay></blood-root>
+-->
+<html lang="en" class="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b2925">
+<script>/* light.js */</script>
+<title>Bloodroot: Plants that grow live in your browser</title>
+<meta name="description" content="Grow a vine, a stump or a meadow in three mediums: living, storybook and pixel art. Tap a plant to change it along the sap. Written in Blood.">
+<link rel="canonical" href="https://bloodroot.johnf.work/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://bloodroot.johnf.work/">
+<meta property="og:title" content="Bloodroot: Plants that grow live in your browser">
+<meta property="og:description" content="Grow a vine, a stump or a meadow in three mediums: living, storybook and pixel art. Tap a plant to change it along the sap. Written in Blood.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 30C2 22 4 8 16 2c12 6 14 20 0 28z' fill='%2346a03c'/%3E%3C/svg%3E">
+<style>/* page.css */</style>
+</head>
+<body data-medium="living">
+<h1>Bloodroot</h1>
+<canvas id="sky" aria-hidden="true"></canvas>
+<blood-root id="plant" subject="vine" medium="living" tabindex="0"></blood-root>
+
+<fieldset id="subjects"><legend>What grows</legend>
+  <label><input type="radio" name="subject" value="vine" checked><span>Vine</span></label>
+  <label><input type="radio" name="subject" value="stump"><span>Stump</span></label>
+  <label><input type="radio" name="subject" value="field"><span>Field</span></label>
+</fieldset>
+
+<label id="wind"><span>Wind</span>
+  <input type="range" min="0" max="1" step="0.05" value="0.3">
+  <svg viewBox="0 0 96 48" aria-hidden="true"><path/><path/><path/><path/><path/></svg>
+</label>
+
+<button id="light" role="switch" aria-checked="false" aria-label="Daylight"><svg viewBox="-24 -24 48 48" aria-hidden="true"><g class="petals"/><circle class="heart" r="6.500"/><path class="moon" d="M2-16.500A16.500 16.500 0 1 0 16.200 5.500 13.500 13.500 0 0 1 2-16.500z"/><path class="star" d="M11.500-15c.6 3.900 1.600 4.900 5.500 5.500-3.900.6-4.900 1.600-5.500 5.500-.6-3.900-1.600-4.900-5.500-5.500 3.900-.6 4.900-1.600 5.500-5.500z"/></svg></button>
+
+<a id="source" href="https://github.com/johnafarmer/bloodroot" target="_blank" rel="noopener" aria-label="Source of Bloodroot on GitHub, opens in a new tab"><span>Source</span></a>
+
+<p id="hint" role="status"></p>
+
+<div id="life">
+  <button id="play" aria-label="Pause"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="seed" d="M24 45C8 40 3 27 9 14 13 6 19 3 24 3s11 3 15 11c6 13 1 26-15 31z"/><path class="go" d="M19 15.500v17L33 24z"/><path class="stop" d="M18 16h4.500v16H18zM26 16h4.500v16H26z"/></svg></button>
+  <div id="sap"><svg aria-hidden="true"></svg><input type="range" min="0" max="1" step="0.005" value="0" aria-label="Growth"></div>
+</div>
+
+<fieldset id="mediums"><legend>What to touch it with</legend>
+  <label><input type="radio" name="medium" value="living"><svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#c8ef74"/><stop offset=".55" stop-color="#4fae3b"/><stop offset="1" stop-color="#1d6a34"/></linearGradient></defs><path d="M7 42C4 20 18 5 43 5c1 25-13 40-34 35z" fill="url(#g)"/><path d="M6 44C14 32 25 20 38 10M17 30l-2-13M25 21.500 24 11M18 29.500l13 1M26 21l12 .5" fill="none" stroke="#e6fbb0" stroke-opacity=".75" stroke-width="1.300" stroke-linecap="round"/></svg><span>Living</span></label>
+  <label><input type="radio" name="medium" value="storybook" checked><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 41C3 21 17 4 44 6c0 24-14 40-36 35z" fill="#fbfbf0"/><path d="M9 39C6 21 19 7 41 8c0 21-12 35-32 31z" fill="#8cc97a"/><path d="M10 38c16 2 27-9 30-28-3 9-16 10-20 15s-3 9-10 13z" fill="#4f9f74" fill-opacity=".75"/><path d="M5 45c6-10 14-20 30-31M16 32l-1-11M24 24l-1-10M17 31l12 0M25 23l10-1" fill="none" stroke="#23503c" stroke-width="1.600" stroke-linecap="round"/></svg><span>Storybook</span></label>
+  <label><input type="radio" name="medium" value="pixel"><svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"><path d="M8 1h7v6h-1v3h-1v2h-2v1H9v1H4v-1H3v-2H2V8h1V6h1V4h2V3h2z" fill="#12502f"/><path d="M8 2h6v5h-1v3h-1v1h-2v1H9v1H5v-1H4v-2H3V8h1V6h1V5h2V4h1z" fill="#38a344"/><path d="M8 2h6v1h-2v1h-2v1H8v1H7v1H6v2H5v1H3V8h1V6h1V5h2V4h1z" fill="#a4e14a"/><path d="M1 14h1v1H1zM2 13h1v1H2zM3 12h1v1H3zM4 11h1v1H4zM5 10h1v1H5zM6 9h1v1H6zM7 8h1v1H7zM8 7h1v1H8zM9 6h1v1H9zM10 5h1v1h-1zM11 4h1v1h-1z" fill="#eaf79a"/></svg><span>Pixel</span></label>
+</fieldset>
+<script type="module">/* page.js */</script>
+</body>
+</html>

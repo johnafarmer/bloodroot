@@ -1,0 +1,161 @@
+// The skin of an old stump: roots that grip the ground, furrowed bark, a sawn face with its rings and the splinter where it tore, and the way moss takes over it.
+namespace growth
+
+/// Cells round it, cells up the bark, and cells from the rim to the middle.
+const ROUND: u32 = 256
+const BARK: u32 = 100
+const FACE: u32 = 46
+/// And rows of soil from its edge to the foot of the bark.
+const SKIRT: u32 = 14
+
+/// A closed skin too rough for an axis: a net of places, row after row, whose last column lies on its first. It belongs to the first axis of its plant.
+pub struct Hull {
+    pub across: u32
+    pub long: u32
+    /// Place, and sap distance.
+    pub places: Vec<[f32; 4]>
+    /// When moss reaches it, how deep the moss gets, how open it lies, and 0 on bark to 1 on bare wood. Below 0 it is soil.
+    pub skins: Vec<[f32; 4]>
+}
+
+/// The saw went in at the front and came up toward the back.
+fn cut(x: f32, z: f32) -> f32 { 0.72 + 0.10 * x - 0.36 * z }
+
+/// How far `turn` is from `to`, the short way round.
+fn apart(turn: f32, to: f32) -> f32 { std.f32.abs(std.f32.rem_euclid(turn - to + std.f32.PI, std.f32.TAU) - std.f32.PI) }
+
+fn hill(x: f32, wide: f32) -> f32 { std.f32.exp(-x * x / (wide * wide)) }
+
+/// Where the crack opens in the rim, and where the last wood tore.
+const CRACK: f32 = 1.15
+const TORN: f32 = 3.9
+
+/// How far out the wood is before it has bark, and how deep the furrow is there, 0 to 1.
+fn bark(roots: [[f32; 3]], turn: f32, high: f32, seed: f32) -> (f32, f32) {
+    let (c, s) = (std.f32.cos(turn), std.f32.sin(turn))
+    let r: f32 = 0.40 + 0.05 * std.f32.exp(-high * 5.0) + 0.05 * noise([c * 1.7 + seed, high * 1.5, s * 1.7])
+    for root in roots {
+        let wide = root[2] * (0.75 + high * 1.1)
+        r += root[1] * hill(apart(turn, root[0] + 0.25 * std.f32.sin(high * 5.0 + root[0])), wide) * std.f32.exp(-std.f32.max(high, 0.0) * 6.5)
+    }
+    // Plates of bark run up the trunk and part round each other.
+    let bend = noise([c * 3.0, high * 3.0, s * 3.0 + seed]) * 1.3
+    let big = ridge([c * 5.2 + bend, high * 1.9 + seed, s * 5.2 - bend])
+    let small = ridge([c * 13.0, high * 7.0 + bend * 2.0, s * 13.0 + seed])
+    let furrow = std.f32.smoothstep(0.62, 0.98, big)
+    let crack = hill(apart(turn, CRACK + 0.06 * std.f32.sin(high * 17.0)), 0.055) * std.f32.smoothstep(0.12, 0.72, high)
+    (r + 0.022 - 0.060 * furrow - 0.012 * small - 0.16 * crack, std.num.min(furrow * 0.85 + small * 0.25 + crack, 1.0))
+}
+
+fn Plant.stump_hull(mut p: Plant, mut c: Chance) {
+    let seed = c.between(0.0, 50.0)
+    let roots: Vec<[f32; 3]> = []
+    for i in 0..6 { roots.push([i.to_f32() * 1.047 + c.between(-0.22, 0.22) + 0.5, c.between(0.32, 0.58), c.between(0.20, 0.30)]) }
+    let hull = Hull { across: ROUND, long: SKIRT + BARK + FACE, places: [], skins: [] }
+    let deep: Vec<f32> = []
+    for row in 0..=hull.long {
+        let j = std.num.max(row, SKIRT) - SKIRT
+        for i in 0..=ROUND {
+            let turn = (i % ROUND).to_f32() / ROUND.to_f32() * std.f32.TAU
+            let (co, si) = (std.f32.cos(turn), std.f32.sin(turn))
+            let splinter = hill(apart(turn, TORN), 0.62) * (0.12 + 0.50 * ridge([turn * 7.0, seed, 0.0]) * ridge([turn * 2.3, 1.0, seed]))
+            let rim = cut(co * 0.42, si * 0.42) + 0.03 * noise([co * 4.0, seed, si * 4.0]) + splinter
+            let up = std.num.min(j.to_f32() / BARK.to_f32(), 1.0)
+            // Rows lie closer at the foot, where the roots are.
+            let high = rim * (0.35 * up + 0.65 * up * up) - 0.01
+            let (r, furrow) = bark(roots, turn, high, seed)
+            if row < SKIRT {
+                // The soil rounds off what the roots leave open, and banks up against them.
+                let part = row.to_f32() / SKIRT.to_f32()
+                let at = clod(turn, part, r, mix(r, 0.95, 0.65) + 0.10, 0.07, seed)
+                hull.places.push([at[0], at[1], at[2], length([at[0], 0.0, at[2]]) - r])
+                // Moss at the edge leans outward and hangs over it.
+                hull.skins.push([2.0, 0.0, 1.0, mix(-0.12, SOIL, std.num.min(part * 2.5, 1.0))])
+                deep.push(0.5 + 0.4 * part)
+                continue
+            }
+            if j <= BARK {
+                let edge = std.f32.smoothstep(0.94, 1.0, up)
+                hull.places.push([co * (r - edge * 0.02), high, si * (r - edge * 0.02), std.num.max(high, 0.0)])
+                hull.skins.push([2.0, 0.0, 1.0, 0.0])
+                deep.push(furrow)
+                continue
+            }
+            let q = (j - BARK).to_f32() / FACE.to_f32()
+            let far_ = (r - 0.02) * (1.0 - q)
+            let (x, z) = (co * far_, si * far_)
+            let flat_ = cut(x, z) + 0.012 * noise([x * 9.0, seed, z * 9.0])
+            // Every year left a ring, and the heart has begun to rot away.
+            let year = far_ + 0.02 * noise([x * 5.0, z * 5.0, seed])
+            let rot = hill(length([x + 0.05, 0.0, z - 0.04]), 0.13) * (0.5 + noise([x * 16.0, 3.0, z * 16.0]))
+            let split = hill(apart(turn, CRACK), 0.035 + 0.02 / (far_ * 6.0 + 0.2)) * std.f32.smoothstep(0.02, 0.2, far_)
+            let y = mix(rim, flat_, std.f32.smoothstep(0.0, 0.3, q + 0.12 * noise([turn * 9.0, seed, 7.0]) * (1.0 - q))) + 0.004 * std.f32.sin(year * 170.0) - 0.10 * rot - 0.13 * split
+            hull.places.push([x, y - 0.03, z, rim + q * 0.4])
+            hull.skins.push([2.0, 0.0, 1.0, std.f32.smoothstep(0.0, 0.08, q)])
+            deep.push(std.num.min(split + rot * 0.7 + 0.25 * hill(q, 0.1), 1.0))
+        }
+    }
+    hull.moss(deep, seed)
+    p.hull = hull
+}
+
+// Where moss begins: which way, how far up, and how late.
+const DAMP: [[f32; 3]; 6] = [[2.35, 0.10, 0.0], [0.95, 0.16, 0.05], [4.6, 0.3, 0.02], [2.7, 0.80, 0.10], [5.9, 0.05, 0.12], [1.36, 0.14, 0.03]]
+
+/// Moss starts in a few damp places and creeps on from there: fast along furrows and in the shade, slowly over ridges and where the sun lies on the wood.
+fn Hull.moss(mut h: Hull, deep: [f32], seed: f32) {
+    let wide = (h.across + 1).to_u64()
+    let many = h.places.len()
+    let far_: Vec<f32> = [9.0 for _ in 0..many]
+    let slow: Vec<f32> = []
+    for k in 0..many {
+        let a = h.places[k]
+        let sunny = std.num.max(0.5 * a[0] + 0.35 * a[2], 0.0)
+        let patch = noise([a[0] * 4.0 + seed, a[1] * 4.0, a[2] * 4.0]) * (if h.skins[k][3] < 0.0 { 0.6 } else { 1.0 })
+        slow.push(0.30 + 6.0 * (1.0 - deep[k]) * patch * patch * patch + sunny * 1.3 + std.num.max(h.skins[k][3], 0.0) * 0.5)
+        h.skins[k][2] = (1.0 - 0.72 * deep[k]) * mix(0.45, 1.0, std.f32.smoothstep(-0.02, 0.16, a[1]))
+    }
+    for d in DAMP {
+        let k = h.spot(d[0], d[1])
+        far_[k] = d[2] * 2.0
+    }
+    // Back and forth over the net until every place knows its shortest way.
+    for pass in 0..6 {
+        for n in 0..many {
+            let k = if pass % 2 == 0 { n } else { many - 1 - n }
+            let i = k % wide
+            let row = k - i
+            let left = row + (if i == 0 { wide - 2 } else { i - 1 })
+            let right = row + (if i + 1 == wide { 1 } else { i + 1 })
+            let best = far_[k]
+            for to in [left, right, if row == 0 { k } else { k - wide }, if row + wide == many { k } else { k + wide }] {
+                let (a, b) = (h.places[k], h.places[to])
+                best = std.num.min(best, far_[to] + slow[k] * length([a[0] - b[0], a[1] - b[1], a[2] - b[2]]))
+            }
+            far_[k] = best
+        }
+    }
+    for k in 0..many {
+        let a = h.places[k]
+        let lump = noise([a[0] * 11.0, a[1] * 11.0, a[2] * 11.0 + seed])
+        // Where it has not come by now it never comes, and bark stays bare.
+        // At the last a few tufts stand alone.
+        if far_[k] < 0.70 {
+            h.skins[k][0] = if far_[k] < 0.62 { 0.01 + 1.3 * far_[k] } else { 0.93 }
+            h.skins[k][1] = (0.010 + 0.050 * lump * lump) * std.f32.smoothstep(0.62, 0.45, far_[k])
+        }
+    }
+}
+
+/// The place of the net at a turn, and a part of the way from the foot of the bark to the middle.
+pub fn Hull.spot(h: Hull, turn: f32, part: f32) -> u64 {
+    let i = (std.f32.rem_euclid(turn, std.f32.TAU) / std.f32.TAU * h.across.to_f32()).to_u32()
+    let soil = std.num.min(SKIRT, h.long)
+    ((soil + (part * (h.long - soil).to_f32()).to_u32()) * (h.across + 1) + i).to_u64()
+}
+
+/// Which way moss swells from a place of the skin.
+pub fn Hull.out(h: Hull, k: u64) -> [f32; 3] {
+    let a = h.places[k]
+    unit([a[0], 0.12 + 2.5 * std.f32.abs(h.skins[k][3]), a[2]])
+}

@@ -1,0 +1,117 @@
+// The field in one program. What a draw makes, and how finely, comes with the draw; which one of them it is comes from its number.
+namespace body
+
+const GRASS: u32 = 0
+const STALKS: u32 = 1
+const SEEDS: u32 = 2
+const FLOWERS: u32 = 3
+const PETALS: u32 = 4
+const HEARTS: u32 = 5
+const SOIL: u32 = 6
+const CRUMBS: u32 = 7
+const FIRST: u32 = 8
+const RUN: u32 = 9
+
+/// One stalk with seeds comes to so many blades, and one flower.
+const STALK_EACH: u32 = 42
+const FLOWER_EACH: u32 = 130
+const SEEDS_EACH: u32 = 26
+const PETALS_EACH: u32 = 13
+const FIRSTS: u32 = 105
+
+fn field() -> shade.Piece {
+    shade.piece("field", [frame(), runner(), blade(), bloom(), surface_out()], shade.Glsl"""
+        layout(location = 0) in uint o_who;
+        /// The numbers of all blades, bunch after bunch.
+        uniform sampler2D t3_blades;
+
+        /// Hands over a point of a blade, in a row of its net. `u` goes across from -1 to 1. The first plant is `fine`: everybody looks at it.
+        void blade_out(Blade b, float u, int n_, bool fine, bool folded) {
+          // Its foot is in the soil, below the crumbs.
+          b.foot.y = ground_high(b.foot.xz) - 0.02;
+          float g = grown_(b), far_ = distance(b.foot, eye.xyz);
+          // Nothing stands right before the eye.
+          b.size *= smoothstep(0.12, 0.6, distance(b.foot.xz, eye.xz));
+          float long_ = b.size * g, points = points_(far_) * (fine && push[0].x > 0.5 ? 1.0 / $SHADE_CARE : 1.0);
+          vec2 row = row_(n_, rows_(long_ * points));
+          float v = row.x;
+          vec3 passed = passed_on(b.foot.xz, b.own * 0.1);
+          vec2 blown = blows(b, passed) * smoothstep(0.01, 0.12, long_);
+          b.curl *= g * g;
+          // It grows from below, so its tip is there first and the rest is pushed out after it.
+          float on = 1.0 - (1.0 - v) * g;
+          vec3 along = heads(b, blown, v), at = walk(b, blown, v, long_, fine ? 9 : 4);
+          float past = (time.x - b.birth) / b.span;
+          float open = b.stalk > 0.5 ? 0.0 : smoothstep(0.35, 1.0, past * 1.5 - 0.6 * (1.0 - on)) * mix(0.25, 1.0, smoothstep(b.join_ * 0.7, b.join_ + 0.2, on));
+          float half_ = b.wide * (0.5 + 0.5 * smoothstep(0.0, 0.3, on)) * (1.0 - pow(on, 2.6));
+          // Where its seeds are too small to be drawn, a stalk is thicker there.
+          if (b.stalk > 0.5) half_ = b.wide * (1.0 - 0.6 * on) + (b.own < 0.6 ? 0.0 : 0.006 * smoothstep(7.0, 12.0, far_) * smoothstep(0.7, 0.8, on) * (1.0 - on) * 4.0);
+          // A spear is stout while it is rolled up.
+          else half_ *= mix(1.7, 1.0, open);
+          float point_ = far_ * eye.w / screen_.y;
+          half_ = (b.stalk > 0.5 ? row.y : 1.0) * max(half_, 1.1 * point_ * row.y) * b.left;
+          vec3 over = vec3(-b.lean.y, 0.0, b.lean.x);
+          // Far away a blade shows its broad side, or most of them would be thinner than a point.
+          vec3 look = normalize(eye.xyz - at), side_ = normalize(cross(along, look) + 1e-5);
+          if (dot(cross(over, along), look) < 0.0 && far_ > 5.0) over = -over;
+          over = normalize(mix(over, side_, 0.75 * smoothstep(3.0, 9.0, far_)));
+          over = normalize(over - along * dot(over, along));
+          vec3 up_ = cross(over, along);
+          float turn = b.twist * v * open;
+          vec3 o2 = over * cos(turn) + up_ * sin(turn), n = cross(o2, along);
+          // Rolled up like a spear, then a fold with a rib in the middle.
+          // The fewer points it is wide, the more it lies as the next rougher net would have it: two flat halves, then one flat strip.
+          float round_ = mix(2.9, 0.35, open), rib = 0.42 * open, x = abs(u), a = rib + x * round_, edge = rib + round_;
+          float wide = 2.0 * b.wide * points * faces(far_), halves = folded ? 1.0 : fine ? 0.0 : 1.0 - smoothstep($HALVES, $HALVES * 1.4, wide), strip = fine ? 0.0 : 1.0 - smoothstep($STRIP, $STRIP * 1.4, wide);
+          vec2 bow = mix(vec2(sin(a) - sin(rib), cos(rib) - cos(a)), x * vec2(sin(edge) - sin(rib), cos(rib) - cos(edge)), halves);
+          vec2 tilt = mix(x == 0.0 ? vec2(1.0, 0.0) : vec2(cos(a), sin(a)), mix(vec2(1.0, 0.0), vec2(cos(edge), sin(edge)), x), halves);
+          bow.y = mix(bow.y, cos(rib) - cos(edge), strip);
+          tilt.x = mix(tilt.x, cos(edge), strip);
+          at += (o2 * sign(u) * bow.x + n * bow.y) * half_ / round_;
+          vec3 normal_ = n * tilt.x - o2 * sign(u) * tilt.y;
+          // It lets through as much light as its two halves did. Far off all of them glow.
+          x = mix(x, mix(0.5, 1.0, smoothstep(4.5, 7.0, far_)), strip);
+          float among = smoothstep(b.birth - 0.02, b.birth + 0.22, time.x), high = (at.y - b.foot.y) / (0.42 * b.deep);
+          s_at = at;
+          // A far field is lit as one coat, or its points would glitter.
+          s_normal = normalize(mix(normal_, vec3(0.0, 1.0, 0.0) + 0.3 * look, 0.8 * smoothstep(4.0, 13.0, far_)));
+          s_along = along;
+          s_skin = vec4(on * b.size, u, on, half_);
+          s_life = vec4(max(time.x - b.birth - 0.35 * b.span * (1.0 - on), 0.0) * 2.6, g * mix(0.4, 1.0, open), mix(1.0, mix(0.1, 1.0, pow(smoothstep(-0.05, 1.05, high), 1.4)), among), mix(0.6, 1.0, x) * mix(0.7, 1.0, on));
+          s_passed = passed - v * long_ * 0.5;
+          s_who = vec2(12.0, b.own);
+        }
+
+        void main() {
+          int across = int(push[0].y) % 256, long_ = int(push[0].y) / 256, what = int(push[0].z) / 32, wide = across + 1;
+          // Things that stand together lie in one net, one after the other.
+          int k = gl_VertexID / (wide * (long_ + 1)), at = gl_VertexID % (wide * (long_ + 1)), row = at / wide, column = at % wide;
+          uint who = o_who;
+          if (what == int($GRASS)) {
+            who = uint(texelFetch(t3_blades, ivec2(who % $ROW, who / $ROW), 0)[k]);
+            k = int(who >> 20u);
+          }
+          uint sector = who >> 16u & 15u, n = who & 65535u;
+          float s = float(column) / float(across), v = float(row) / float(long_), u = s * 2.0 - 1.0;
+          mat4 lens = push[0].x > 0.5 ? sun_lens : eye_lens;
+          gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+          s_at = s_normal = s_along = s_passed = vec3(0.0); s_skin = s_life = vec4(0.0); s_who = vec2(0.0);
+          Blade b;
+          if (who == $NOBODY) return;
+          if (what == int($SOIL)) soil_out((float(n % $SECTORS) + s) / float($SECTORS), (float(n / $SECTORS) + v) / float($RINGS));
+          else if (what == int($CRUMBS)) { if (!crumb_out(n, column, row)) return; }
+          else if (what == int($RUN)) { if (!runner_out(n, s, v)) return; }
+          else if (what == int($FIRST)) { first(n, b); if (time.x <= b.birth) return; blade_out(b, u, row, true, n > 2u); }
+          else {
+            bool there = what == int($GRASS) ? grass(sector, n, uint(k), lens, b) : stalk(sector, n, float(what < 3 ? $STALK_EACH : $FLOWER_EACH), b);
+            // What is not born or not in the picture costs no more than this.
+            if (!there || time.x <= b.birth || push[0].x > 0.5 && length(b.foot.xz) > $SHADED || unseen(lens, vec3(b.foot.x, ground_high(b.foot.xz), b.foot.z), b.size)) return;
+            if (what == int($SEEDS)) seed_out(b, uint(k), u, row);
+            else if (what == int($PETALS)) petal_out(b, uint(k), u, row);
+            else if (what == int($HEARTS)) heart_out(b, column, row);
+            else blade_out(b, u, row, false, false);
+          }
+          gl_Position = lens * vec4(s_at, 1.0);
+        }
+        """)
+}

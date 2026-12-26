@@ -1,0 +1,183 @@
+// One blade: how it comes out of the ground, unrolls, bends and keeps its length. Everything about it follows from its numbers.
+namespace body
+
+/// Out to THIN units the blades stand DENSE to a square unit, and fewer and fewer after that.
+const DENSE: f32 = 1050.0
+const THIN: f32 = 4.4
+pub const SECTORS: u32 = 16
+/// So many blades share a tuft.
+const CLUMP: u32 = 6
+/// How wide most blades are close by, as a share of the narrowest that a picture shows, 1.1 points.
+const THIN_WIDE: f32 = 0.0079
+
+/// How many blades stand within `r` of the first plant.
+fn standing(r: f32) -> f32 { std.f32.PI * THIN * THIN * DENSE * std.f32.ln(1.0 + r * r / (THIN * THIN)) }
+
+fn blade() -> shade.Piece {
+    let round_: f32 = std.f32.PI * THIN * THIN * DENSE
+    shade.piece("blade", [frame(), forces(), ground()], shade.Glsl"""
+        struct Blade {
+          vec3 foot;
+          /// Which way it leans, along the ground.
+          vec2 lean;
+          float size, wide;
+          /// How far it leans at the foot, how much further at the tip, and from where on it leaves its sheath.
+          float start, curl, join_;
+          float twist, supple, birth, span, own;
+          /// 1 for a stalk, which stays rolled up and carries a head.
+          float stalk;
+          /// How deep the grass around it is.
+          float deep;
+          /// How much of it is left where fewer blades stand for all.
+          float left;
+        };
+
+        /// The place of number `n` where `each` blades have one of these. They are counted outward in one slice of the round.
+        vec2 stands(uint sector, float n, float each, vec3 luck) {
+          float blades_ = (n + luck.x) * each * float($SECTORS), r = $THIN * sqrt(exp(blades_ / $round_) - 1.0);
+          float a = (float(sector) + fract(n * 0.61803399 + luck.y * 0.45)) * 6.28318531 / float($SECTORS);
+          return r * vec2(cos(a), sin(a));
+        }
+
+        /// How deep the grass gets at a place. It comes in drifts, and it is short around the first plant.
+        float depth_at(vec2 p) { return mix(0.5, 1.35, hills(p * 0.38 + 3.0)) * (0.65 + 0.7 * hills(p * 1.5 + 60.0)) * mix(0.42, 1.0, smoothstep(0.1, 1.5, length(p))); }
+
+        /// How many points of the picture one unit takes so far from the eye. For the shade a rougher hand is enough.
+        float points_(float far_) { return screen_.y * (push[0].x > 0.5 ? $SHADE_CARE : 1.0) / (2.0 * eye.w * max(far_, $NEAREST)); }
+
+        /// Far off a blade turns its broad side to the eye and its fold cannot be seen, so there it counts as narrower.
+        float faces(float far_) { return 1.0 - 0.5 * smoothstep(3.0, 7.0, far_); }
+
+        /// How many rows something needs that is so many points long. It is no whole number: the last row slides into the tip and is gone, so nothing jumps when a net changes.
+        float rows_(float long_) { return clamp(push[0].w * sqrt(long_), float(int(push[0].z) % 32), float(int(push[0].y) / 256)); }
+
+        /// Where row `n` lies, from the foot to the tip, and how much of its width is left when it is about to slide into the tip.
+        vec2 row_(int n, float rows) { float v = min(float(n) / rows, 1.0); return vec2(v, min((1.0 - v) * rows, 1.0)); }
+
+        /// Where blades would be thinner than a point fewer stand, each as much wider: how much of blade `k` of a tuft is left, and how many times as wide it is.
+        vec2 thinned(vec2 foot, uint k, float luck) {
+          float share = 6.0 * clamp($THIN_WIDE * (1.0 + 0.11 * length(foot)) * screen_.y / (2.0 * eye.w * distance(vec3(foot.x, ground_high(foot), foot.y), eye.xyz)), 0.3333, 1.0);
+          return vec2(clamp(share + 1.0 - luck - float(k), 0.0, 1.0), 6.0 / min(share + 0.5, 6.0));
+        }
+
+        bool unseen(mat4 lens, vec3 p, float room) {
+          vec4 c = lens * vec4(p, 1.0);
+          float m = room * length(vec3(lens[0].x, lens[1].x, lens[2].x)), k = room * length(vec3(lens[0].y, lens[1].y, lens[2].y));
+          return abs(c.x) > c.w + m || abs(c.y) > c.w + k || c.z < -c.w - room;
+        }
+
+        /// Blade `k` of a tuft. No blade is longer than 1.1.
+        bool grass(uint sector, uint tuft, uint k, mat4 lens, out Blade b) {
+          vec3 l = dice(uvec3(sector, tuft, 1000u)), m = dice(uvec3(sector, tuft, k)), o = dice(uvec3(sector + 77u, tuft, k));
+          vec2 p = stands(sector, float(tuft), float($CLUMP), l);
+          float r = length(p), a = m.x * 6.2831853;
+          vec2 out_ = vec2(cos(a), sin(a));
+          p += out_ * sqrt(m.y) * (0.03 + 0.05 * l.z + 0.02 * r);
+          if (unseen(lens, vec3(p.x, ground_high(p), p.y), 1.1)) return false;
+          float drift = hills(p * 0.9 + 17.0), bare = hills(p * 2.1 + 90.0);
+          if (bare * 0.75 + 0.25 * l.z < 0.24 || r < 0.1 || o.z < smoothstep(24.0, 35.0, r)) return false;
+          b.foot = vec3(p.x, 0.0, p.y);
+          b.lean = normalize(out_ + 1.1 * vec2(o.x - 0.5, o.y - 0.5));
+          b.deep = depth_at(p);
+          float low = step(o.x, 0.3), broad = step(0.62, l.z * 0.5 + drift * 0.5 + 0.12 * o.y);
+          b.size = b.deep * mix(0.3, 0.6, m.z * m.z) * mix(1.0, 0.5, low) * mix(1.0, 0.82, broad) * (1.0 - 0.35 * smoothstep(20.0, 34.0, r));
+          b.wide = mix(0.0026, 0.0046, o.y) * mix(1.0, 1.9, max(broad, low * 0.6)) * (1.0 + 0.11 * r);
+          b.start = 0.08 + 0.4 * o.z * m.y;
+          b.curl = mix(0.5, 1.9, o.y * o.x + 0.3 * m.z);
+          b.join_ = 0.1 * m.z;
+          b.twist = 2.4 * (o.y - 0.5);
+          b.supple = mix(1.35, 0.8, broad);
+          b.birth = comes(p) + 0.05 * l.x + 0.05 * o.x;
+          b.span = 0.15 + 0.08 * m.x;
+          b.own = clamp(0.7 * hills(p * 0.6 + 30.0) + 0.3 * m.z, 0.0, 1.0);
+          b.stalk = 0.0;
+          vec2 few = thinned(p, k, l.x);
+          b.left = few.x * few.y;
+          return b.left > 0.0;
+        }
+
+        /// A stalk stands over the grass and carries seeds, or a flower. `each` keeps the two apart.
+        bool stalk(uint sector, uint n, float each, out Blade b) {
+          uint kind = uint(each);
+          vec3 l = dice(uvec3(sector, n, 2000u + kind)), m = dice(uvec3(sector, n, 3000u + kind));
+          vec2 p = stands(sector, float(n), each, l);
+          bool flower = each > 100.0;
+          float drift = hills(p * (flower ? 0.8 : 0.5) + each);
+          if (drift + 0.3 * (l.z - 0.5) < (flower ? 0.52 : 0.53) || length(p) < 0.42 || length(p) > 21.0) return false;
+          float a = m.x * 6.2831853;
+          b.foot = vec3(p.x, 0.0, p.y);
+          b.lean = vec2(cos(a), sin(a));
+          b.deep = depth_at(p);
+          b.size = b.deep * (flower ? mix(0.42, 0.72, m.y) : mix(0.7, 1.0, m.y));
+          b.wide = 0.0042 * (1.0 + 0.05 * length(p));
+          b.start = 0.05 + 0.12 * l.z;
+          b.curl = flower ? 0.35 : mix(0.5, 1.5, m.z);
+          b.join_ = 0.45;
+          b.twist = 0.0;
+          b.supple = 0.9;
+          b.birth = comes(p) + (flower ? 0.1 : 0.05) + 0.05 * m.z;
+          b.span = 0.16;
+          b.own = flower ? l.z : 0.6 + 0.4 * m.z;
+          b.stalk = b.left = 1.0;
+          return true;
+        }
+
+        /// The first plant and what comes from it: its own three blades, then the shoots at its foot, then tufts where its runners root.
+        void first(uint n, out Blade b) {
+          vec3 l = dice(uvec3(n, 5u, 9u)), m = dice(uvec3(n, 6u, 9u));
+          b.deep = 0.4; b.twist = 0.5 * (l.x - 0.5); b.supple = 0.75; b.stalk = 0.0; b.left = 1.0; b.own = 0.35 + 0.2 * l.y;
+          float a = 0.5 + float(n) * 2.7, settled = smoothstep(0.15, 1.0, time.x);
+          vec2 p = vec2(0.0);
+          if (n < 3u) {
+            float k = float(n);
+            b.size = (n == 0u ? 0.62 : 0.56 - 0.05 * k) * (0.86 + 0.8 * settled);
+            b.wide = (0.018 - 0.002 * k) * (0.9 + 0.5 * settled);
+            b.start = 0.02; b.curl = (n == 0u ? 1.35 : 1.75) + 0.25 * settled; b.join_ = 0.2 + 0.1 * k;
+            b.birth = 0.076 * k - 0.012; b.span = 0.16; b.own = 0.42;
+          } else if (n < 21u) {
+            p = vec2(cos(a), sin(a)) * (0.012 + 0.05 * sqrt(l.x));
+            b.size = mix(0.2, 0.46, l.y) * (1.0 + 0.5 * settled); b.wide = 0.009 + 0.004 * m.x;
+            b.start = 0.15 + 0.35 * l.z; b.curl = 0.8 + m.y; b.join_ = 0.12;
+            b.birth = 0.16 + 0.009 * float(n) + 0.02 * m.z; b.span = 0.15;
+          } else {
+            uint at = (n - 21u) / 4u, runner = at % $RUNNERS;
+            float far_ = 0.32 + 0.3 * float(at / $RUNNERS);
+            a = m.x * 6.2831853;
+            p = runs(runner, far_) + vec2(cos(a), sin(a)) * 0.022 * l.x;
+            b.size = mix(0.14, 0.34, l.y); b.wide = 0.0055 + 0.003 * m.y;
+            b.start = 0.15 + 0.4 * l.z; b.curl = 0.7 + m.z; b.join_ = 0.1;
+            b.birth = ran(runner, far_) + 0.015 + 0.03 * l.z; b.span = 0.14;
+          }
+          b.foot = vec3(p.x, 0.0, p.y);
+          b.lean = vec2(cos(a), sin(a));
+        }
+
+        /// The way a blade goes at `v` of its length.
+        vec3 heads(Blade b, vec2 blown, float v) {
+          float x = max(v - b.join_, 0.0) / (1.0 - b.join_);
+          vec2 t = b.lean * (b.start + b.curl * x * (0.3 + 0.7 * x)) + blown * v * (1.3 - 0.3 * v);
+          float a = length(t);
+          // However hard it blows, no blade is pushed through the ground.
+          a = a < 1.2 ? a : 1.2 + 1.5 * (1.0 - exp((1.2 - a) / 1.5));
+          return a > 1e-4 ? vec3(normalize(t) * sin(a), cos(a)).xzy : vec3(0.0, 1.0, 0.0);
+        }
+
+        /// Walks up from the foot in `steps`, so its length stays what it is however it bends.
+        vec3 walk(Blade b, vec2 blown, float v, float long_, int steps) {
+          vec3 at = b.foot;
+          float d = v / float(steps);
+          for (int i = 0; i < steps; ++i) at += heads(b, blown, (float(i) + 0.5) * d) * d * long_;
+          return at;
+        }
+
+        /// How hard wind and finger bend a blade, in turns at its tip.
+        vec2 blows(Blade b, vec3 passed) {
+          vec3 f = force(b.foot + vec3(b.own, 0.0, 0.0) * 0.15, passed), finger = pressed(vec3(b.foot.x, touch.y, b.foot.z), 0.16);
+          vec2 w = f.xz * b.supple * 1.5 + vec2(-b.lean.y, b.lean.x) * f.y * 0.16;
+          return w / (1.0 + 0.3 * length(w)) + finger.xz * 3.2;
+        }
+
+        /// 0 before its birth, 1 at its full size.
+        float grown_(Blade b) { float x = clamp((time.x - b.birth) / b.span, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
+        """)
+}

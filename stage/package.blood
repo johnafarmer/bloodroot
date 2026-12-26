@@ -1,0 +1,5 @@
+Package {
+    name: "stage"
+    deps: [Dep { name: "shade" }]
+    ffi: Ffi { symbols: ["card_*"] }
+}

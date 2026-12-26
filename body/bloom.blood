@@ -1,0 +1,142 @@
+// What the field has besides blades: soil, crumbs, runners, seeds and flowers.
+namespace body
+
+fn bloom() -> shade.Piece {
+    shade.piece("bloom", [frame(), ground(), blade(), surface_out()], shade.Glsl"""
+        /// The ground, in rounds that lie closer together near the first plant.
+        void soil_out(float turn, float v) {
+          float r = rim() * 1.05 * pow(v, 1.8), a = turn * 6.2831853, d = max(0.004, 0.02 * r), fine = 1.0 - smoothstep(1.2, 4.0, r);
+          vec2 p = r * vec2(cos(a), sin(a));
+          float h = soil_high(p, fine);
+          s_at = vec3(p.x, h, p.y);
+          s_normal = normalize(vec3(h - soil_high(p + vec2(d, 0.0), fine), d, h - soil_high(p + vec2(0.0, d), fine)));
+          s_along = normalize(vec3(s_normal.y, -s_normal.x, 0.0));
+          float over = smoothstep(0.0, 0.2, time.x - comes(p));
+          s_skin = vec4(p, crumbs(p, 1.0) / 0.054, 0.0);
+          // Seen from far off it is not the dark between blades any more, but the coat they make together.
+          float coat = smoothstep(4.0, 16.0, distance(s_at, eye.xyz));
+          s_life = vec4(time.x + 1.0, over, mix(1.0, mix(0.3, 1.0, coat), over) * mix(0.45 + 0.55 * smoothstep(0.3, 0.75, s_skin.z), 1.0, coat), 0.0);
+          s_passed = passed_on(p, 0.0);
+          s_who = vec2(14.0, 0.5);
+        }
+
+        /// A point of a ball's net, round it and down it, where the ball is so many points thick. As with rows, what is not needed slides into what is.
+        vec2 ball(int column, int row, float thick) {
+          float round_ = clamp(push[0].w * sqrt(thick), 3.0, float(int(push[0].y) % 256));
+          return vec2(min(float(column) / round_, 1.0), row_(row, clamp(0.625 * round_, 2.0, float(int(push[0].y) / 256))).x);
+        }
+
+        /// A crumb of soil. Those over the first spear are pushed aside by it.
+        bool crumb_out(uint n, int column, int row) {
+          vec3 l = dice(uvec3(n, 1u, 8u)), m = dice(uvec3(n, 2u, 8u));
+          float r = 0.004 + 1.6 * l.x * l.x * l.x, a = l.y * 6.2831853, size = mix(0.0016, 0.0085, m.x * m.x * m.x * m.x) * (1.0 + r);
+          float lift = smoothstep(0.004, 0.04, time.x + 0.01 * (m.z - 0.5)) * exp(-r * r * 900.0);
+          r += lift * 0.022;
+          vec2 p = r * vec2(cos(a), sin(a));
+          vec3 at = vec3(p.x, soil_high(p, 1.0) + size * 0.3, p.y);
+          if (at.y < -1.0) return false;
+          vec2 net = ball(column, row, 2.0 * size * points_(distance(at, eye.xyz)));
+          float b = net.x * 6.2831853 + lift * 2.0, c = net.y * 3.1415927;
+          vec3 d = vec3(sin(c) * cos(b), cos(c), sin(c) * sin(b));
+          vec3 k = d * (0.35 + 1.1 * hills(d.xz * 1.9 + d.y * 1.3 + l.z * 90.0)) * vec3(1.0, 0.7, 1.0);
+          s_at = at + k * size;
+          s_normal = d;
+          s_along = vec3(0.0, 1.0, 0.0);
+          s_skin = vec4(p + k.xz * size, 0.8, 0.0);
+          float over = smoothstep(0.0, 0.2, time.x - comes(p));
+          s_life = vec4(time.x + 1.0, 0.0, mix(1.0, 0.3, over) * mix(0.5, 1.0, d.y * 0.5 + 0.5), 0.0);
+          s_passed = passed_on(p, 0.0);
+          s_who = vec2(14.0, m.y);
+          return true;
+        }
+
+        bool runner_out(uint n, float turn, float v) {
+          float reach = 1.0;
+          if (time.x <= ran(n, 0.0)) return false;
+          // The tip has got as far as it has, and every ring that is not there yet waits at it.
+          float tip = pow(clamp((time.x - ran(n, 0.0)) / 0.17, 0.0, 1.0), 1.25) * reach, far_ = v * tip;
+          vec2 p = runs(n, far_), q = runs(n, far_ + 0.01);
+          vec3 at = vec3(p.x, soil_high(p, 0.5), p.y), to = vec3(q.x, soil_high(q, 0.5), q.y);
+          vec3 along = normalize(to - at), side = normalize(cross(vec3(0.0, 1.0, 0.0), along)), up_ = cross(along, side);
+          float a = turn * 6.2831853, node = pow(abs(cos(far_ * 31.4)), 30.0), thick = (0.0034 + 0.0014 * node) * smoothstep(0.0, 0.05, tip - far_ + 0.004);
+          vec3 out_ = cos(a) * side + sin(a) * up_;
+          s_at = at + up_ * (0.005 + 0.012 * (1.0 - smoothstep(0.0, 0.1, tip - far_))) + out_ * thick;
+          s_normal = out_; s_along = along;
+          s_skin = vec4(far_, turn, thick, 0.0);
+          s_life = vec4(time.x - ran(n, far_), 1.0, mix(1.0, 0.35, smoothstep(0.3, 0.55, time.x)), 0.0);
+          s_passed = passed_on(p, 0.0);
+          s_who = vec2(1.0, float(n));
+          return true;
+        }
+
+        /// Where the top of a stalk is, and which way it points there.
+        vec3 top_(inout Blade b, float v, out vec3 along, out float g, out vec3 passed) {
+          b.foot.y = ground_high(b.foot.xz);
+          g = grown_(b);
+          b.curl *= g * g;
+          passed = passed_on(b.foot.xz, b.own * 0.1);
+          vec2 blown = blows(b, passed) * smoothstep(0.01, 0.12, b.size * g);
+          along = heads(b, blown, v);
+          return walk(b, blown, v, b.size * g, 4);
+        }
+
+        void seed_out(Blade b, uint k, float u, int n_) {
+          vec3 along, passed, l = dice(uvec3(k, b.own * 9999.0, 4u));
+          float g, on = 0.7 + 0.3 * (float(k) + 0.5) / float($SEEDS_EACH);
+          vec3 at = top_(b, on, along, g, passed);
+          float ripe = smoothstep(0.7, 1.0, g), a = float(k) * 2.4 + 6.0 * l.x, long_ = mix(0.027, 0.014, (on - 0.7) / 0.3) * (0.8 + 0.4 * l.y) * ripe, far_ = distance(at, eye.xyz), points = points_(far_);
+          vec2 row = row_(n_, rows_(long_ * points));
+          float v = row.x;
+          long_ *= 1.0 - smoothstep($SEEDS_END * 0.8, $SEEDS_END, far_);
+          vec3 side = normalize(cross(along, vec3(0.31, 0.2, 0.93))), out_ = side * cos(a) + cross(along, side) * sin(a);
+          vec3 to = normalize(along + out_ * (0.32 + 0.3 * l.z) * ripe), over = normalize(cross(to, out_)), n = cross(over, to);
+          float half_ = max(long_ * 0.17 * sin(3.14159 * pow(v, 0.8)), n_ > 0 ? far_ * eye.w / screen_.y * 0.6 * row.y : 0.0), strip = 1.0 - smoothstep($STRIP, $STRIP * 1.5, 0.34 * long_ * points);
+          s_at = at + to * v * long_ + over * u * half_ + n * (1.0 - u * u) * half_ * 0.7 * (1.0 - strip);
+          s_normal = normalize(n + over * u * 0.9); s_along = to;
+          s_skin = vec4(v * long_, u, v, half_);
+          s_life = vec4(time.x - b.birth, ripe, 1.0, 0.7);
+          s_passed = passed - b.size * 0.5;
+          s_who = vec2(18.0, b.own);
+        }
+
+        float opens(Blade b) { return smoothstep(0.0, 1.0, (time.x - b.birth - b.span * 0.8) / 0.12); }
+
+        void petal_out(Blade b, uint k, float u, int n_) {
+          vec3 along, passed, l = dice(uvec3(k, b.own * 9999.0, 6u));
+          float g, open = opens(b), broad = step(0.62, b.own), many = mix(float($PETALS_EACH), 5.0, broad), turn = floor(float(k) / many);
+          vec3 at = top_(b, 1.0, along, g, passed);
+          vec3 side = normalize(cross(along, vec3(0.31, 0.2, 0.93)));
+          float a = (float(k) + 0.35 * l.x + 0.5 * turn) * 6.2831853 / many, long_ = mix(0.032, 0.027, broad) * (0.9 + 0.2 * l.y) * (1.0 + 0.05 * distance(at, eye.xyz)) * (0.3 + 0.7 * open) * smoothstep(0.6, 1.0, g), points = points_(distance(at, eye.xyz));
+          vec2 row = row_(n_, rows_(long_ * points));
+          float v = row.x;
+          vec3 out_ = side * cos(a) + cross(along, side) * sin(a);
+          // Closed they stand along the stalk. Open they lie flat and their tips hang a little.
+          float from = mix(0.12, mix(1.3, 1.0, broad) - 0.35 * turn, open), bend = mix(-0.2, mix(0.5, -0.4, broad) + 0.4 * (l.z - 0.5), open), c = from + bend * v * 0.5, d = from + bend * v;
+          vec3 to = along * cos(d) + out_ * sin(d), over = cross(out_, along), n = cross(over, to);
+          float half_ = long_ * mix(0.17, 0.52, broad) * sin(3.14159 * pow(v * 0.93 + 0.03, mix(0.85, 1.25, broad))) * row.y, strip = 1.0 - smoothstep($STRIP, $STRIP * 1.5, 2.0 * mix(0.17, 0.52, broad) * long_ * points);
+          s_at = at + (along * cos(c) + out_ * sin(c)) * v * long_ + out_ * 0.003 + over * u * half_ + n * mix(u * u, 1.0, strip) * half_ * 0.25;
+          s_normal = normalize(n - over * u * 0.4); s_along = to;
+          s_skin = vec4(v * long_, u, v, half_);
+          s_life = vec4(time.x - b.birth - b.span * 0.8, open, 1.0, 0.9);
+          s_passed = passed - b.size * 0.5;
+          // White daisies, violet cups, and a few that are gold all over.
+          s_who = vec2(b.own > 0.84 ? 13.0 : b.own > 0.62 ? 9.0 : 16.0, b.own);
+        }
+
+        void heart_out(Blade b, int column, int row) {
+          vec3 along, passed;
+          float g, open = opens(b);
+          vec3 at = top_(b, 1.0, along, g, passed), side = normalize(cross(along, vec3(0.31, 0.2, 0.93)));
+          float far_ = distance(at, eye.xyz), size = mix(0.0085, 0.0055, step(0.62, b.own)) * (1.0 + 0.05 * far_) * smoothstep(0.6, 1.0, g);
+          vec2 net = ball(column, row, 2.0 * size * points_(far_));
+          float a = net.x * 6.2831853, v = net.y, c = v * 2.2;
+          vec3 d = (side * cos(a) - cross(along, side) * sin(a)) * sin(c) + along * cos(c);
+          s_at = at + d * size * vec3(1.0, 0.8, 0.0);
+          s_normal = d; s_along = along;
+          s_skin = vec4(v * size, net.x * 2.0 - 1.0, v, size);
+          s_life = vec4(time.x - b.birth - b.span * 0.8, open, 1.0, 0.1);
+          s_passed = passed - b.size * 0.5;
+          s_who = vec2(13.0, b.own);
+        }
+        """)
+}

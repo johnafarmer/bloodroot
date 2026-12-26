@@ -1,0 +1,139 @@
+// What hangs on a stem: leaves on their stalks, tendrils, buds and flowers.
+namespace growth
+
+pub fn ahead(turn: f32) -> [f32; 3] { [std.f32.cos(turn), 0.0, std.f32.sin(turn)] }
+
+@inline(never)
+fn Plant.hang(mut p: Plant, o: Organ) { p.organs.push(o) }
+
+/// A leaf on its stalk. `out` is where its stalk leaves the stem for, and `form` how deeply it is lobed.
+pub fn Plant.leaf(mut p: Plant, mut c: Chance, axis: u32, sap: f32, out: [f32; 3], size: f32, stalk: f32, form: f32, birth: f32, span: f32) {
+    let s = p.at(axis, sap)
+    let up = p.heading(axis, sap)
+    let away = unit(add(out, scale(up, 0.45)))
+    let off = add(scale(out, s.radius), along(scale(away, stalk), [0.0, 1.0, 0.0], stalk * 0.25))
+    let toward = unit([away[0] + c.between(-0.3, 0.3), away[1] * 0.4 - c.between(0.15, 0.55), away[2] + c.between(-0.3, 0.3)])
+    // A low leaf lies on the ground and not in it.
+    let low = 0.05 - (s.at[1] + off[1] + (toward[1] - 0.25) * size)
+    if low > 0.0 { toward = unit(along(toward, [0.0, 1.0, 0.0], low / size)) }
+    // It turns its face to the light: up, out, and a little to whoever looks.
+    let light = add([c.between(-0.25, 0.25), 0.75, 0.38], scale(out, 0.55))
+    let face = unit(flat(light, toward))
+    let o = Organ { kind: LEAF, axis, sap, birth, span, size, toward, face, off, seed: c.part(), form, open: 1.0 }
+    p.hang(o)
+    p.hang(Organ { kind: STALK, size: 0.0045 + size * 0.012, form: size, ..o })
+}
+
+// The shapes a leaf can have. From 0 to 1 it is a heart, and the more of a lobed one.
+pub const PALMATE: f32 = 2.0
+pub const OAK: f32 = -1.0
+
+/// Where leaves, and what comes with them, sit along a stem.
+@derive(Copy)
+pub struct Dress {
+    pub from: f32
+    pub to: f32
+    pub gap: f32
+    /// Of the lowest leaf and of the last one.
+    pub large: f32
+    pub small: f32
+    pub form: f32
+    /// How many of them are palmate, 0 to 1.
+    pub hands: f32
+    /// How far they keep to the outer side of a stem that winds round something.
+    pub outward: f32
+}
+
+/// Leaves in the order nature likes best: each one 137.5 degrees on from the last.
+pub fn Plant.dress(mut p: Plant, mut c: Chance, axis: u32, d: Dress) {
+    let sap = d.from
+    let turn = c.between(0.0, 6.0)
+    while sap < d.to {
+        let u = (sap - d.from) / (d.to - d.from)
+        let s = p.at(axis, sap)
+        let up = p.heading(axis, sap)
+        let out = unit(flat(add(around(s.side, cross(up, s.side), turn), scale(ahead(s.lean), d.outward)), up))
+        let size = mix(d.large, d.small, u) * c.between(0.8, 1.15)
+        let (stalk, span) = (size * c.between(0.35, 0.6), c.between(0.2, 0.28) * mix(0.6, 1.0, std.num.min(u * 4.0, 1.0)))
+        let form = if c.part() < d.hands { PALMATE } else { d.form * (1.0 - u * 0.7) }
+        p.leaf(mut c, axis, sap, out, size, stalk, form, s.birth + 0.012, span)
+        turn += 2.39996
+        sap += d.gap * c.between(0.8, 1.2)
+    }
+}
+
+@inline(never)
+/// A shoot out of a joint of another, a little after the tip has gone by, with everything that hangs on it.
+pub fn Plant.branch(mut p: Plant, mut c: Chance, s: Shoot, d: Dress) -> u32 {
+    let born = p.at(s.parent, s.joint).birth
+    let axis = p.shoot(mut c, Shoot { from: std.num.max(s.from, born + 0.12), ..s })
+    p.dress(mut c, axis, Dress { from: s.joint + d.from, to: s.joint + s.long * 0.985, ..d })
+    axis
+}
+
+/// A tendril reaches for `to`, bent aside a little by `bow`, winds a little way round what is there, and then draws itself into coils.
+pub fn Plant.tendril(mut p: Plant, parent: u32, joint: f32, to: [f32; 3], bow: [f32; 3], birth: f32, takes: f32) {
+    let foot = p.at(parent, joint)
+    let many: u32 = 112
+    let hold: f32 = 0.03
+    let reach = sub(to, foot.at)
+    let ahead = unit(reach)
+    let over = square(ahead)
+    let long = length(reach) + hold * 9.0
+    let axis = p.begin(TENDRIL, parent, joint, long / (many - 1).to_f32())
+    p.axes[axis.to_u64()].search = 0.1
+    p.axes[axis.to_u64()].coil = 0.015
+    let from = std.num.max(birth, foot.birth)
+    for i in 0..many {
+        let u = i.to_f32() / (many - 1).to_f32()
+        let s = u * long
+        let free = length(reach)
+        let at = if s < free { along(add(foot.at, scale(ahead, s)), bow, std.f32.sin(s / free * std.f32.PI)) } else {
+            let turn = (s - free) / hold
+            along(add(add(to, scale(ahead, hold * std.f32.sin(turn))), scale(over, hold * (1.0 - std.f32.cos(turn)))), [0.0, 1.0, 0.0], (s - free) * 0.18)
+        }
+        p.lay(Sample { at, birth: from + takes * u, side: over, radius: mix(0.0055, 0.0028, u), flex: foot.flex, swell: 0.1, open: 1.0, lean: std.f32.atan2(ahead[2], ahead[0]) })
+    }
+}
+
+/// A flower at the end of a stalk of its own: green outside, ten petals in two rings, a crown of threads, and the heart.
+pub fn Plant.flower(mut p: Plant, mut c: Chance, parent: u32, joint: f32, toward: [f32; 3], long: f32, size: f32, birth: f32, opens: f32) {
+    let up = p.heading(parent, joint)
+    let start = unit(add(scale(up, 0.5), scale(toward, 0.6)))
+    let stem = p.shoot(mut c, Shoot { parent, joint, toward: start, long, many: 14, thick: 0.009, thin: 0.0085, from: birth, until: birth + 0.14, flushes: 1.0, search: 0.03, give: 0.05, ..SHOOT })
+    // Its end is turned to where the flower is to look.
+    let a = p.axes[stem.to_u64()]
+    for i in 1..a.count {
+        let k = (a.first + i).to_u64()
+        let u = i.to_f32() / (a.count - 1).to_f32()
+        let to = unit(blend(start, toward, std.f32.smoothstep(0.0, 0.8, u)))
+        p.samples[k].at = along(p.samples[k - 1].at, to, a.step)
+        p.samples[k].side = unit(flat(p.samples[k - 1].side, to))
+    }
+    let sap = a.end()
+    let one = square(toward)
+    let o = Organ { kind: PETAL, axis: stem, sap, birth, span: 0.3, size, toward, face: one, off: [0.0, 0.0, 0.0], seed: 0.0, form: 0.0, open: 1.0 }
+    let bud = birth + 0.06
+    p.whorl(mut c, Organ { kind: BUD, birth: bud, span: opens + 0.08 - bud, size: size * 0.62, ..o }, 5, 0.3, 0.012, 0.0, 0.0)
+    // Petal after petal lets go, round the flower.
+    p.whorl(mut c, Organ { birth: bud + 0.02, span: opens + 0.06 - bud, ..o }, 5, 0.0, 0.012, 0.004, 0.028)
+    p.whorl(mut c, Organ { birth: bud + 0.02, span: opens + 0.08 - bud, form: 1.0, ..o }, 5, 0.62832, 0.012, 0.012, 0.028)
+    let crown = Organ { kind: THREAD, birth: opens - 0.06, span: 0.16, ..o }
+    p.whorl(mut c, Organ { size: size * 0.62, ..crown }, 60, 0.0, size * 0.10, 0.016, 0.03)
+    p.whorl(mut c, Organ { size: size * 0.34, form: 1.0, ..crown }, 36, 0.05, size * 0.075, 0.022, 0.03)
+    // Five stamens bend over, and three styles stand above them.
+    let heart = Organ { kind: HEART, birth: opens - 0.05, span: 0.15, ..o }
+    p.whorl(mut c, Organ { size: size * 0.36, ..heart }, 5, 0.3, 0.006, 0.015, 0.0)
+    p.whorl(mut c, Organ { size: size * 0.46, form: 1.0, ..heart }, 3, 0.9, 0.006, 0.015, 0.0)
+}
+
+@inline(never)
+/// So many of one thing in a ring round the end of a stem. Each stands `out` from the middle and `up` along the stem, and the last lets go `late` after the first.
+fn Plant.whorl(mut p: Plant, mut c: Chance, o: Organ, many: u32, first: f32, out: f32, up: f32, late: f32) {
+    let two = cross(o.toward, o.face)
+    for i in 0..many {
+        let u = i.to_f32() / many.to_f32()
+        let face = around(o.face, two, first + u * std.f32.TAU + c.between(-0.05, 0.05))
+        p.hang(Organ { face, off: add(scale(face, out), scale(o.toward, up)), span: o.span + late * u, size: o.size * c.between(0.93, 1.05), seed: c.part(), ..o })
+    }
+}

@@ -1,0 +1,128 @@
+// What a grown plant is in memory. It is computed once from a seed and never stepped: everything carries the time of its birth, so any moment of its life can be
+// drawn alone, forwards or backwards. SHAPE.md says what each number means to the rest.
+namespace growth
+
+// Kinds of axes.
+pub const WOOD: u32 = 0
+pub const STEM: u32 = 1
+pub const TENDRIL: u32 = 2
+pub const ROOT: u32 = 3
+
+// Kinds of organs. The surfaces of the axes are the kinds above, so these begin at 8.
+pub const LEAF: u32 = 8
+pub const PETAL: u32 = 9
+pub const BUD: u32 = 10
+pub const MOSS: u32 = 11
+pub const BLADE: u32 = 12
+pub const HEART: u32 = 13
+pub const GROUND: u32 = 14
+/// One thread of the crown of threads round the heart of a flower.
+pub const THREAD: u32 = 15
+/// A petal of a small white woodland flower.
+pub const STAR: u32 = 16
+/// The cap of a mushroom, and its foot.
+pub const CAP: u32 = 17
+/// The seeds on a stalk of grass.
+pub const SEED: u32 = 18
+// These only say how a sheet is formed. A stalk is painted as a stem and a frond's leaflet as a leaf.
+pub const STALK: u32 = 32
+pub const LEAFLET: u32 = 33
+/// A dry leaf on the ground, painted as the ground.
+pub const LITTER: u32 = 34
+/// A blade of grass at the edge of the soil, painted as a blade.
+pub const GRASS: u32 = 35
+
+/// No parent: the axis stands in the ground.
+pub const NONE: u32 = std.u32.MAX
+
+/// Part of an axis that is there before the story begins.
+pub const ALWAYS: f32 = -1.0
+
+/// One stem, tendril, root or trunk: a run of samples at even steps along its sap line. A parent always comes before its children.
+@derive(Copy)
+pub struct Axis {
+    pub kind: u32
+    pub parent: u32
+    /// The sap distance on the parent where this axis leaves it.
+    pub joint: f32
+    pub first: u32
+    pub count: u32
+    /// The sap distance of the first sample, equal to `joint` for a child, and between one sample and the next.
+    pub base: f32
+    pub step: f32
+    /// How far its young tip strays while it searches.
+    pub search: f32
+    /// How wide the coils of a tendril are, once its end has touched something. 0 for whatever never coils.
+    pub coil: f32
+    /// How tightly it is rolled up before it opens from its foot, in turns of its samples. 0 for whatever grows at its tip.
+    pub curl: f32
+}
+
+@derive(Copy)
+pub struct Sample {
+    pub at: [f32; 3]
+    /// When the tip came by here, or when it unrolled as far as here. It never falls along an axis.
+    pub birth: f32
+    /// A unit vector square to the axis, carried along it without twist.
+    pub side: [f32; 3]
+    /// How thick it gets in the end.
+    pub radius: f32
+    /// How far wind and touch may move it: 0 for what cannot move. It is continuous along an axis and across a joint.
+    pub flex: f32
+    /// How long after its birth it takes to get as thick as it will be.
+    pub swell: f32
+    /// How open it lies to the sky, 0 to 1.
+    pub open: f32
+    /// Which way its young tip leans while it searches, as an angle from +x towards +z.
+    pub lean: f32
+}
+
+@derive(Copy)
+pub struct Organ {
+    pub kind: u32
+    pub axis: u32
+    pub sap: f32
+    pub birth: f32
+    /// How long it takes from the first swelling of the bud to its full size.
+    pub span: f32
+    /// Its full length.
+    pub size: f32
+    /// Unit vectors at full growth: from its foot to its tip, and out of its upper face.
+    pub toward: [f32; 3]
+    pub face: [f32; 3]
+    /// From the middle of the axis to the foot, once the axis is as thick as it will be.
+    pub off: [f32; 3]
+    pub seed: f32
+    /// A number of its own kind: which petal of a flower, how lobed a leaf is.
+    pub form: f32
+    /// How open it lies to the sky, 0 to 1.
+    pub open: f32
+}
+
+pub struct Plant {
+    pub axes: Vec<Axis>
+    pub samples: Vec<Sample>
+    pub organs: Vec<Organ>
+    /// The skin of the ground, and of the stump that stands in it.
+    pub hull: Hull
+    /// The greatest sap distance anywhere, organs included.
+    pub reach: f32
+    pub low: [f32; 3]
+    pub high: [f32; 3]
+}
+
+pub fn Plant.new() -> Plant { Plant { axes: [], samples: [], organs: [], hull: Hull { across: 0, long: 0, places: [], skins: [] }, reach: 0.0, low: [0.0, 0.0, 0.0], high: [0.0, 0.0, 0.0] } }
+
+/// Where an axis is at a sap distance, between two samples.
+pub fn Plant.at(p: Plant, axis: u32, sap: f32) -> Sample {
+    let a = p.axes[axis.to_u64()]
+    let place = std.f32.clamp((sap - a.base) / a.step, 0.0, (a.count - 1).to_f32())
+    let i = std.num.min(place.to_u32(), a.count - 2)
+    let t = place - i.to_f32()
+    let from = p.samples[(a.first + i).to_u64()]
+    let to = p.samples[(a.first + i + 1).to_u64()]
+    Sample {
+        at: blend(from.at, to.at, t), birth: mix(from.birth, to.birth, t), side: unit(blend(from.side, to.side, t)), radius: mix(from.radius, to.radius, t),
+        flex: mix(from.flex, to.flex, t), swell: mix(from.swell, to.swell, t), open: mix(from.open, to.open, t), lean: from.lean,
+    }
+}
