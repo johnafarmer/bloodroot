@@ -6,7 +6,7 @@ namespace medium
 // - `turned_`: The color turned round the grey axis, `s` and `c` the sine and cosine of the angle, and `full` how much of its color it keeps.
 // - `drawn_night`: On paper and in squares the light is flat. The whole meadow turns toward the blue of the hills, and its white petals stay the brightest thing in it.
 fn night() -> shade.Piece {
-    shade.piece("night", [body.frame(), dusk()], shade.Glsl"""
+    let p = shade.piece("night", [body.frame(), dusk()], shade.Glsl"""
         vec3 full_(vec3 c, float s) { return clamp(mix(vec3(dot(c, vec3(0.213, 0.715, 0.072))), c, s), 0.0, 1.0); }
         vec3 turned_(vec3 v, float s, float c) {
           const vec3 GREY = vec3(0.213, 0.715, 0.072);
@@ -17,10 +17,13 @@ fn night() -> shade.Piece {
         vec3 bright_(vec3 c, float light, float apart) { return clamp((c * light - 0.5) * apart + 0.5, 0.0, 1.0); }
 
         vec3 drawn_night(vec3 c, bool squares) {
-          vec3 dark = squares ? bright_(full_(turned_(c, 0.17365, 0.98481), 0.84), 0.72, 1.22) : turned_(full_(bright_(c, 0.52, 1.42), 0.52), 0.55919, 0.82904);
-          return mix(c, dark, screen_.w);
+          vec3 dark = squares ? bright_(full_(turned_(c, 0.17365/*~less*/, 0.98481), 0.84), 0.72, 1.22) : turned_(full_(bright_(c, 0.52, 1.42), 0.52), 0.55919/*~less*/, 0.82904);
+          return mix(c, dark/*~cool*/, screen_.w);
         }
         """)
+    // The turn is there to make green blue. The dead have no green, and it would make them pink. On paper their moon is laid over that, and in squares it is darker on all but the palest things, or straw would lie there as by day.
+    if rot.ON { return body.taught(move p, [moon()], [("less", " * (1.0 - moon_())"), ("cool", " * (squares ? mix(vec3(1.0), mix(vec3(0.60, 0.64, 0.80), vec3(1.0), smoothstep(0.54, 0.62, dot(dark, vec3(0.30, 0.59, 0.11)))), floor(moon_() * 4.0 + 0.5) * 0.25) : mix(vec3(1.0), vec3(0.94, 1.08, 1.42), moon_()))")]) }
+    p
 }
 
 // Notes on its text, which travels to the card without them:

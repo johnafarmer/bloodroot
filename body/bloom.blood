@@ -2,7 +2,7 @@
 namespace body
 
 fn bloom() -> shade.Piece {
-    shade.piece("bloom", [frame(), ground(), blade(), surface_out()], shade.Glsl"""
+    let p = shade.piece("bloom", [frame(), ground(), blade(), surface_out()], shade.Glsl"""
         /// The ground, in rounds that lie closer together near the first plant.
         void soil_out(float turn, float v) {
           float r = rim() * 1.05 * pow(v, 1.8), a = turn * 6.2831853, d = max(0.004, 0.02 * r), fine = 1.0 - smoothstep(1.2, 4.0, r);
@@ -18,6 +18,7 @@ fn bloom() -> shade.Piece {
           s_life = vec4(time.x + 1.0, over, mix(1.0, mix(0.3, 1.0, coat), over) * mix(0.45 + 0.55 * smoothstep(0.3, 0.75, s_skin.z), 1.0, coat), 0.0);
           s_passed = passed_on(p, 0.0);
           s_who = vec2(14.0, 0.5);
+          /*~soil*/
         }
 
         /// A point of a ball's net, round it and down it, where the ball is so many points thick. As with rows, what is not needed slides into what is.
@@ -47,6 +48,7 @@ fn bloom() -> shade.Piece {
           s_life = vec4(time.x + 1.0, 0.0, mix(1.0, 0.3, over) * mix(0.5, 1.0, d.y * 0.5 + 0.5), 0.0);
           s_passed = passed_on(p, 0.0);
           s_who = vec2(14.0, m.y);
+          /*~crumb*/
           return true;
         }
 
@@ -66,6 +68,7 @@ fn bloom() -> shade.Piece {
           s_life = vec4(time.x - ran(n, far_), 1.0, mix(1.0, 0.35, smoothstep(0.3, 0.55, time.x)), 0.0);
           s_passed = passed_on(p, 0.0);
           s_who = vec2(1.0, float(n));
+          /*~run*/
           return true;
         }
 
@@ -97,13 +100,14 @@ fn bloom() -> shade.Piece {
           s_life = vec4(time.x - b.birth, ripe, 1.0, 0.7);
           s_passed = passed - b.size * 0.5;
           s_who = vec2(18.0, b.own);
+          /*~seed*/
         }
 
         float opens(Blade b) { return smoothstep(0.0, 1.0, (time.x - b.birth - b.span * 0.8) / 0.12); }
 
         void petal_out(Blade b, uint k, float u, int n_) {
           vec3 along, passed, l = dice(uvec3(k, b.own * 9999.0, 6u));
-          float g, open = opens(b), broad = step(0.62, b.own), many = mix(float($PETALS_EACH), 5.0, broad), turn = floor(float(k) / many);
+          float g, open = /*~mouth*/opens(b)/*~shut*/, broad = step(0.62, b.own), many = mix(float($PETALS_EACH), 5.0, broad), turn = floor(float(k) / many);
           vec3 at = top_(b, 1.0, along, g, passed);
           vec3 side = normalize(cross(along, vec3(0.31, 0.2, 0.93)));
           float a = (float(k) + 0.35 * l.x + 0.5 * turn) * 6.2831853 / many, long_ = mix(0.032, 0.027, broad) * (0.9 + 0.2 * l.y) * (1.0 + 0.05 * distance(at, eye.xyz)) * (0.3 + 0.7 * open) * smoothstep(0.6, 1.0, g), points = points_(distance(at, eye.xyz));
@@ -121,6 +125,7 @@ fn bloom() -> shade.Piece {
           s_passed = passed - b.size * 0.5;
           // White daisies, violet cups, and a few that are gold all over.
           s_who = vec2(b.own > 0.84 ? 13.0 : b.own > 0.62 ? 9.0 : 16.0, b.own);
+          /*~petal*/
         }
 
         void heart_out(Blade b, int column, int row) {
@@ -137,6 +142,18 @@ fn bloom() -> shade.Piece {
           s_life = vec4(time.x - b.birth - b.span * 0.8, open, 1.0, 0.1);
           s_passed = passed - b.size * 0.5;
           s_who = vec2(13.0, b.own);
+          /*~heart*/
         }
         """)
+    if rot.ON { return taught(move p, [felled(), swimming()], [
+            ("soil", "s_rot = rot_of(decay_on(p), 0.0);"),
+            ("crumb", "s_rot = rot_of(decay_on(p), 0.0);"),
+            ("run", "s_rot = rot_of(decay_on(p), 0.0);"),
+            ("seed", "s_rot = rot_of(decay_on(b.foot.xz), 0.05);"),
+            ("mouth", "mouth(b, "),
+            ("shut", ", passed_on(b.foot.xz, b.own * 0.1))"),
+            ("petal", "s_rot = rot_of(decay_on(b.foot.xz), -0.02); if (!swims(b, k, u, n_, at, passed, smoothstep(0.6, 1.0, g))) shed(b.foot.xz, at, l.y); else return; if (blight[0].z > 0.5 && s_rot.w > 0.3 + 0.4 * l.z) { s_who.x = 21.0; } else s_rot.w = 0.0;"),
+            ("heart", "s_rot = rot_of(decay_on(b.foot.xz), 0.02); s_rot.w = 0.0; if (rises(b.foot.xz, b.own)) s_at = mix(s_at, at, went(b).x);"),
+        ]) }
+    p
 }

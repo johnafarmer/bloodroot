@@ -31,7 +31,7 @@ export async function plant(canvas, subject = 'vine', seed = 1) {
   if (!card) return null;
   const it = api.bloodroot_start(kind(subject), seed);
   return {
-    card,
+    card, api, it,
     sow: (subject, seed) => api.bloodroot_sow(it, kind(subject), seed),
     size(width, height) { canvas.width = width; canvas.height = height; api.bloodroot_size(it, width, height); },
     room: (x, y, wide, high) => api.bloodroot_room(it, x, y, wide, high),

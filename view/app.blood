@@ -46,6 +46,7 @@ struct App {
     clock: f32
     /// How much of it is night, 0 to 1. Only a meadow asks.
     night: f32
+    grave: Grave
 }
 
 fn App.new(subject: u32, seed: u32) -> App needs { stage.Card } {
@@ -61,7 +62,7 @@ fn App.new(subject: u32, seed: u32) -> App needs { stage.Card } {
     let rest = Spring.rest(0.0)
     App {
         subject, plant, views, body: made, list: stage.List.new(400), frame, places, width: 1, height: 1, room: Room { x: 0.0, y: 0.0, wide: 1.0, high: 1.0 }, fresh: true, yaw: rest,
-        pitch: rest, wind: Spring.rest(0.25), press: rest, touch: [rest, rest, rest], deep: 1.0, medium: 0.0, changes: [], clock: 0.0, night: 0.0,
+        pitch: rest, wind: Spring.rest(0.25), press: rest, touch: [rest, rest, rest], deep: 1.0, medium: 0.0, changes: [], clock: 0.0, night: 0.0, grave: Grave.new(seed),
     }
 }
 
@@ -74,6 +75,7 @@ fn App.sow(mut a: App, subject: u32, seed: u32) needs { stage.Card } {
     if a.changes.len() > 0 { a.medium = a.changes[a.changes.len() - 1].to }
     a.changes.clear()
     a.press = Spring.rest(0.0)
+    if rot.ON { a.grave = Grave { way: a.grave.way, moment: a.grave.moment, ..Grave.new(seed) } }
 }
 
 /// The moment that is drawn. Where all is pixel art the plant and the camera wait for the next drawing: its squares lie still on the screen, and a plant that
@@ -88,13 +90,18 @@ fn App.camera(a: App, moment: f32) -> Camera {
     let grown = a.held(moment)
     let shape = a.width.to_f32() / a.height.to_f32()
     if a.subject == growth.FIELD { return field_camera(grown, a.yaw.at, a.pitch.at, shape, a.room) }
+    if rot.ON { return looks_at(a.sight(grown), a.yaw.at, a.pitch.at + 0.08, shape, a.room) }
     a.views.camera(grown, a.yaw.at, a.pitch.at + 0.08, shape, a.room)
 }
 
 fn App.put(mut a: App, at: u32, v: [f32]) { for i in 0..v.len() { a.frame[at.to_u64() + i] = v[i] } }
 
-fn App.pick(a: App, x: f32, y: f32, grown: f32) -> Pick {
+fn App.pick(mut a: App, x: f32, y: f32, grown: f32) -> Pick {
     let c = a.camera(grown)
+    if a.lying() {
+        a.unearth()
+        return pick(a.grave.found, c, x, y, grown)
+    }
     if a.subject == growth.FIELD { pick_ground(c, x, y, grown) } else { pick(a.plant, c, x, y, grown) }
 }
 
@@ -128,6 +135,7 @@ fn App.farthest(a: App, from: Pick) -> f32 {
     }
     let long: f32 = 0.0
     for i in 0..a.plant.organs.len() { long = std.num.max(long, a.plant.organs[i].size) }
+    if rot.ON { far += a.views.size * 2.0 }
     far + long + SEAM
 }
 
@@ -150,6 +158,7 @@ fn App.lay(a: App) needs { stage.Card } {
     let all: Vec<Vec<growth.Way>> = []
     for i in 0..a.changes.len() { all.push(a.plant.ways(a.changes[i].from.axis, a.changes[i].from.sap)) }
     a.body.ways(all)
+    if rot.ON { a.body.after_ways([body.after_ways(a.grave.rot.after, c.from.at, a.subject == growth.FIELD) for c in a.changes]) }
 }
 
 /// Moves everything that swings, and answers whether any of it still does.
@@ -180,11 +189,13 @@ fn App.draw(mut a: App, moment: f32, clock: f32) -> bool needs { stage.Card } {
     a.settle()
     if a.changes.len() != many { a.lay() }
     let grown = a.held(moment)
+    a.list.begin()
+    if rot.ON && a.bury(grown) { a.lay() }
     let swings = a.swing(passed)
     let c = a.camera(grown)
     let p = a.places
     let sun = growth.unit([-0.5, 0.75, 0.45])
-    let (shaded, wide) = if a.subject == growth.FIELD { field_shade(grown, c) } else { (a.views.middle, a.views.size) }
+    let (shaded, wide) = if a.subject == growth.FIELD { field_shade(grown, c) } else { if rot.ON { a.shaded() } else { (a.views.middle, a.views.size) } }
     a.put(p.lens, c.lens())
     a.put(p.sun_lens, sun_lens(shaded, sun, wide))
     a.put(p.eye, [c.at[0], c.at[1], c.at[2], c.open])
@@ -202,7 +213,7 @@ fn App.draw(mut a: App, moment: f32, clock: f32) -> bool needs { stage.Card } {
     a.put(p.front, front)
     a.put(p.mediums, mediums)
     a.put(p.screen, [a.width.to_f32(), a.height.to_f32(), medium.square(a.height).to_f32(), if a.subject == growth.FIELD { a.night } else { 0.0 }])
-    a.list.begin()
+    if rot.ON { a.put_rot() }
     a.body.moment(mut a.list, a.frame)
     medium.paint(mut a.list, a.body, a.frame)
     a.list.run()

@@ -1,0 +1,232 @@
+// What a dying plant is in memory. It is worked out once, from what stands at the moment death begins, and never stepped: everything carries the moments of its own end,
+// so any moment of a death can be drawn alone, forwards or backwards. Those moments run from 0 to 1 on the clock of the death. SHAPE.md says what each number means.
+namespace rot
+
+/// A moment that never comes.
+pub const NEVER: f32 = 9.0
+
+/// A stem of the new life, painted in the last of a way's dyes. It is a kind of axis and stands after the ones in growth/plant.blood.
+pub const SPROUT: u32 = 4
+/// A soft moist body of the new life, with the skin of a bud.
+pub const FLESH: u32 = 5
+
+// Kinds of organs that only come after a death. They stand after the ones in growth/plant.blood.
+/// The body of a moth, and with a `form` of 1 and 2 its feelers.
+pub const FUR: u32 = 19
+/// A bell that swims: a ring of what were petals, or a cap.
+pub const BELL: u32 = 20
+/// An arm: a soft thin thing that waves under a bell, or opens and closes with its neighbors as a mouth.
+pub const ARM: u32 = 21
+/// A soft sail that comes out crumpled, fills and breathes. `form` is 0 for an outer one, and up to 1 the farther in it hangs.
+pub const SAIL: u32 = 22
+/// A wing: a leaf again, with the veins it had, and painted as one. Its `form` is the one of its leaf, and 4 more for each wing before it: right, left, and both once more for the
+/// hind ones.
+pub const WING: u32 = 36
+
+/// What rot does to a place, wherever that place is. The body makes `s_rot` of it.
+@derive(Copy)
+pub struct Decay {
+    /// When rot reaches it.
+    pub taken: f32
+    /// 0 for dry and brittle, up to 0.5 for moist and soft. Above that it is soaked: slack, in the colors of the drowned, and what crusts it is coral.
+    pub wet: f32
+    /// How fast the flesh between its veins goes: 4 takes all of it in a quarter of a death, 0 leaves it whole. The skin of a stem has no veins and splits, on the side it
+    /// leans to, and bark tears.
+    pub eaten: f32
+    /// When the new life takes hold of it. From then on a crust in the last of the dyes grows over it in patches.
+    pub held: f32
+}
+
+pub const SPARED: Decay = Decay { taken: NEVER, wet: 0.0, eaten: 0.0, held: NEVER }
+
+/// One sample of an axis.
+@derive(Copy)
+pub struct Limb {
+    pub decay: Decay
+    /// When it begins to give way under its own weight, and for how long it does.
+    pub yields: f32
+    pub takes: f32
+    /// Where it lies in the end. On the way there a stem swings and keeps its length.
+    pub fallen: [f32; 3]
+    /// The share of its thickness that is left at the end, more than 1 for what swells, and the moment by which it is so.
+    pub left: f32
+    pub spent: f32
+    /// How far a current may move it once it has given way, until the new life takes hold of it: 0 for what lies or stands stiff.
+    pub sways: f32
+}
+
+/// A sample that rot does nothing to.
+pub fn still(at: [f32; 3]) -> Limb { Limb { decay: SPARED, yields: NEVER, takes: 0.2, fallen: at, left: 1.0, spent: 1.0, sways: 0.0 } }
+
+/// An organ that rot does nothing to.
+fn hanging(o: growth.Organ) -> Fall {
+    Fall { decay: SPARED, runs: 0.0, curls: 0.0, wilts: 0.0, lets_go: NEVER, takes: 0.1, given: NEVER, lands: [0.0, 0.0, 0.0], toward: o.toward, face: o.face, bed: growth.NONE, turn: SAME }
+}
+
+/// One organ. A leaf and its stalk have the same one, so they stay together.
+@derive(Copy)
+pub struct Fall {
+    pub decay: Decay
+    /// How long rot takes to run through it from its tip to its foot. Below 0 it runs from the foot.
+    pub runs: f32
+    /// How tightly it rolls up, and how far it hangs its head before it lets go, 0 to 1. Below 0 it stands up instead, as weed does in water.
+    pub curls: f32
+    pub wilts: f32
+    /// When it comes loose, and how long it falls.
+    pub lets_go: f32
+    pub takes: f32
+    /// Where its foot comes to lie, and which way it lies there.
+    pub lands: [f32; 3]
+    pub toward: [f32; 3]
+    pub face: [f32; 3]
+    /// When the new life takes it for its own, and it is no longer there.
+    pub given: f32
+    /// The place of the hull it lands on, or NONE. If that caves in later, it goes down with it.
+    pub bed: u32
+    pub turn: Turn
+}
+
+/// What an organ turns into while it still hangs or once it is loose. Its `Fall` says where that goes: `lands` is the middle of the new thing, `toward` the way down from it, and
+/// `face` the way out to this part of the ring. All parts of one thing share `lands`, `lets_go`, `takes` and `beat`.
+@derive(Copy)
+pub struct Turn {
+    /// BELL or ARM, or NONE.
+    pub into: u32
+    pub at: f32
+    pub takes: f32
+    /// How long it is then.
+    pub size: f32
+    /// For an arm: how long the petals of its bell are, for it hangs from their rim. 0 for one that hangs from the middle.
+    pub hood: f32
+    /// A number of the whole bell, so that all of it beats as one.
+    pub beat: f32
+    /// 0 for the few parts that every hand draws, up to 1 for those only the finest hand does.
+    pub fine: f32
+}
+
+pub const SAME: Turn = Turn { into: growth.NONE, at: NEVER, takes: 0.2, size: 0.0, hood: 0.0, beat: 0.0, fine: 0.0 }
+
+/// One place of the hull.
+@derive(Copy)
+pub struct Cave {
+    pub decay: Decay
+    pub yields: f32
+    pub takes: f32
+    /// Where it sinks to.
+    pub to: [f32; 3]
+}
+
+/// How a field dies. Its blades live in no memory, so the card works out from these when rot reaches a place on the ground, as `comes` does for birth.
+pub struct Blight {
+    /// Where it starts: x, z and the moment. One that starts at NEVER is none.
+    pub starts: [[f32; 3]; 4]
+    /// How long it takes to the end of the field, and how ragged its edge is, both in parts of a death.
+    pub spread: f32
+    pub ragged: f32
+    pub wet: f32
+    pub eaten: f32
+    /// How long after rot has come a blade gives way, how long it takes to lie down, and how long after rot the new life takes hold.
+    pub yields: f32
+    pub takes: f32
+    pub held: f32
+}
+
+pub struct Rot {
+    /// One for each sample, organ and place of the hull of the plant.
+    pub limbs: Vec<Limb>
+    pub falls: Vec<Fall>
+    pub caves: Vec<Cave>
+    pub blight: Blight
+    /// How strongly a slow current, which is not the wind, moves what rot has made wet and slack, and the new life: 0 for none, and 1 as far as a gust would.
+    pub current: f32
+    /// What grows out of it. Its births are moments of the death. In a field its places count up from the ground.
+    pub after: growth.Plant
+    /// How it moves, one for each of its samples and the same as `limbs`, or empty if it stays where it grew.
+    pub stirs: Vec<Limb>
+    /// The colors of this way, as an eye sees them: what flesh turns to first, what it ends as, what is left of it, and the new life.
+    pub dyes: [[f32; 3]; 4]
+    /// How clear thin things get once they are dead, 0 to 1: leaves, petals and green stems, never bark or soil. What stands behind a clear one shows through it.
+    pub clear: f32
+    /// How long a thing that hangs takes to wilt and roll up: 1 for a fifth and three tenths of a death, and less where it shall hang still after that.
+    pub withers: f32
+    /// The color of the line where life ends and rot begins, and how strongly it shows, 0 for no line at all.
+    pub edge: [f32; 4]
+    /// The place of the hull that each axis and each organ stands on, or NONE for what hangs on a stem.
+    axis_seats: Vec<u32>
+    organ_seats: Vec<u32>
+    /// The organs that are posed one by one: all but the tufts of moss that only go down with the place they stand on, which the card works out alone.
+    movers: Vec<u32>
+    /// Whether a stump has caved in. The trunk that carries it would show then, so it is not there any more.
+    hollow: bool
+}
+
+/// What a death begins with.
+@derive(Copy)
+pub struct Cause {
+    /// The moment of life it begins at. What was not born by then never is.
+    pub grown: f32
+    /// How far out from the first plant a field had come up by then.
+    pub reach: f32
+    pub seed: u32
+    /// Where somebody touched it, or None where the way may choose.
+    pub from: Option<Place>
+}
+
+@derive(Copy)
+pub struct Place {
+    /// On the ground for a field, and else on the plant.
+    pub at: [f32; 3]
+    pub axis: u32
+    pub sap: f32
+}
+
+/// A death in which nothing happens yet. A way begins with it and says what does.
+pub fn Rot.of(p: growth.Plant) -> Rot {
+    let limbs = [still(s.at) for s in p.samples]
+    let caves = [Cave { decay: SPARED, yields: NEVER, takes: 0.3, to: growth.three(h) } for h in p.hull.places]
+    let axis_seats: Vec<u32> = []
+    for a in p.axes { axis_seats.push(seat(p, a.parent, a.joint, p.samples[a.first.to_u64()].at)) }
+    let organ_seats: Vec<u32> = []
+    let falls: Vec<Fall> = []
+    for o in p.organs {
+        organ_seats.push(seat(p, o.axis, o.sap, foot_of(p, o)))
+        falls.push(hanging(o))
+    }
+    Rot { limbs, falls, caves, axis_seats, organ_seats, ..Rot.none() }
+}
+
+/// The death of nothing at all.
+pub fn Rot.none() -> Rot {
+    let none = [0.0f32, 0.0, NEVER]
+    Rot {
+        limbs: [], falls: [], caves: [], blight: Blight { starts: [none, none, none, none], spread: 0.6, ragged: 0.1, wet: 0.0, eaten: 0.0, yields: 0.2, takes: 0.2, held: NEVER }, current: 0.0, after: growth.Plant.new(), stirs: [],
+        dyes: [[0.8, 0.7, 0.4], [0.4, 0.3, 0.2], [0.8, 0.8, 0.7], [0.6, 0.8, 0.6]], clear: 0.0, withers: 1.0, edge: [0.0, 0.0, 0.0, 0.0], axis_seats: [], organ_seats: [], movers: [], hollow: false,
+    }
+}
+
+/// Where the foot of an organ is.
+pub fn foot_of(p: growth.Plant, o: growth.Organ) -> [f32; 3] { growth.add(p.at(o.axis, o.sap).at, o.off) }
+
+/// The place of the hull that something stands on whose foot lies off the axis it belongs to.
+fn seat(p: growth.Plant, axis: u32, sap: f32, at: [f32; 3]) -> u32 {
+    if axis != 0 || p.hull.places.len() == 0 { return growth.NONE }
+    let on = p.at(axis, sap)
+    if growth.length(growth.sub(at, on.at)) <= on.radius { return growth.NONE }
+    let wide = (p.hull.across + 1).to_u64()
+    let k = column(p.hull, at)
+    let best = k
+    let least = std.f32.MAX
+    while k < p.hull.places.len() {
+        let to = growth.sub(growth.three(p.hull.places[k]), at)
+        let far = growth.dot(to, to)
+        if far < least {
+            least = far
+            best = k
+        }
+        k += wide
+    }
+    best.to_u32()
+}
+
+/// Which column of the net stands in the direction of a place.
+fn column(h: growth.Hull, at: [f32; 3]) -> u64 { (std.f32.rem_euclid(std.f32.atan2(at[2], at[0]), std.f32.TAU) / std.f32.TAU * h.across.to_f32()).to_u64() % h.across.to_u64() }

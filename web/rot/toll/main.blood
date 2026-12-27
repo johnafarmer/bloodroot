@@ -1,0 +1,82 @@
+// How much dies at each moment, and how much is born of it. The line of the rot page has the shape of these numbers. tools/rot-page.mjs runs this over the source it
+// builds from, so a new way brings its own line along.
+namespace toll
+
+/// So many moments does a death have here.
+const MOMENTS: u64 = 48
+/// So many places of a field are asked when they die.
+const PLACES: u32 = 4000
+
+fn main() needs { std.sys.Host } fails { std.sys.IoError } {
+    let all: Vec<str> = []
+    let way: u32 = 0
+    while rot.name_of(way) != "" {
+        let name = rot.name_of(way)
+        for subject in [growth.VINE, growth.STUMP, growth.FIELD] {
+            let p = growth.grow(subject, 1)
+            let r = rot.die(way, p, rot.Cause { grown: 1.0, reach: body.come_up(1.0), seed: 1, from: .None })
+            all.push("{\"way\":\"$name\",\"subject\":$subject,\"dies\":${numbers(dies(p, r))},\"born\":${numbers(born(r.after))}}")
+        }
+        way += 1
+    }
+    std.sys.Stdio.write_out("[${std.text.join(all, ",")}]\n")?
+}
+
+fn none() -> Vec<f32> { [0.0 for _ in 0..MOMENTS] }
+
+/// Adds something of a size to the moment it falls into. What never comes is in no moment.
+fn count(mut all: Vec<f32>, moment: f32, size: f32) {
+    if moment < 0.0 || moment > 1.0 { return }
+    all[std.num.min((moment * MOMENTS.to_f32()).to_u64(), MOMENTS - 1)] += size
+}
+
+/// Half of a thing goes when rot takes it and the other half when it lets go, which for most is what is seen of it.
+fn dies(p: growth.Plant, r: rot.Rot) -> Vec<f32> {
+    let all = none()
+    for a in p.axes {
+        for k in a.first.to_u64()..(a.first + a.count).to_u64() {
+            // What stood there before the story does not count, as in `App.flush`.
+            if p.samples[k].birth <= growth.ALWAYS { continue }
+            count(mut all, r.limbs[k].decay.taken, a.step * 0.5)
+            count(mut all, r.limbs[k].yields, a.step * 0.5)
+        }
+    }
+    for i in 0..p.organs.len() {
+        if p.organs[i].birth <= growth.ALWAYS { continue }
+        count(mut all, r.falls[i].decay.taken, p.organs[i].size * 0.5)
+        count(mut all, r.falls[i].lets_go, p.organs[i].size * 0.5)
+    }
+    if p.axes.len() > 0 { return all }
+    let c = growth.Chance.of(3)
+    for _ in 0..PLACES {
+        let at = growth.scale(growth.ahead(c.between(0.0, std.f32.TAU)), REACH * std.f32.sqrt(c.part()))
+        let taken = reached(r.blight, at) + r.blight.ragged * (c.part() - 0.5)
+        count(mut all, taken, 0.5)
+        count(mut all, taken + r.blight.yields, 0.5)
+    }
+    all
+}
+
+/// How far a field is counted, about as far as it is seen.
+const REACH: f32 = 6.0
+
+/// When rot comes to a place on the ground, as `dies` in body/rotting.blood has it.
+fn reached(b: rot.Blight, at: [f32; 3]) -> f32 {
+    let first = rot.NEVER
+    for s in b.starts { first = std.num.min(first, s[2] + b.spread * std.f32.ln(1.0 + std.f32.hypot(at[0] - s[0], at[2] - s[1]) / 1.5) / std.f32.ln(1.0 + body.MEADOW / 1.5)) }
+    first
+}
+
+fn born(after: growth.Plant) -> Vec<f32> {
+    let all = none()
+    for a in after.axes { for k in a.first.to_u64()..(a.first + a.count).to_u64() { count(mut all, after.samples[k].birth, a.step) } }
+    for o in after.organs { count(mut all, o.birth + o.span * 0.5, o.size) }
+    all
+}
+
+/// The numbers as shares of the largest, with two places.
+fn numbers(all: [f32]) -> str {
+    let most: f32 = 0.0001
+    for n in all { most = std.num.max(most, n) }
+    "[${std.text.join([std.text.show((n / most * 100.0).to_u64()) for n in all], ",")}]"
+}

@@ -18,7 +18,8 @@ namespace medium
 // - `bark`: Roughness on the skin of an axis. It goes round without an edge at any thickness, and stays where it is while the axis swells.
 // - `plates`: Plates of bark with furrows between them, 0 in a furrow. They are longer than wide, and no two run quite the same way.
 // - `sunlight`: How much of the sun gets to a place, seen through a small round hole so that the edge of the shade is soft. The hole is turned by chance for
-//   every point of the picture where a place is living. What is drawn by hand has one hole for all, or its shade would crawl over a leaf that moves.
+//   every point of the picture where a place is living. What is drawn by hand has one hole for all, or its shade would crawl over a leaf that moves,
+//   and so has what is wet and dead, for it sways and sinks all the time.
 // - `field`: 1 for what belongs to a meadow: its blades, seeds and undergrowth. There `land` holds how near a place lies to the crest of a hill, how
 //   far up on a clump of grass, and how far off in the haze.
 // - `line_`: A line that never gets thinner than the picture can hold: it grows faint instead.
@@ -27,7 +28,7 @@ namespace medium
 // - A cut pole stays as dry as it is. Only what has roots drinks again.
 // - `tilted`: Tilts a normal by how the skin slopes across and along.
 fn place() -> shade.Piece {
-    shade.piece("place", [body.frame(), body.surface_in(), grid()], shade.Glsl"""
+    let p = shade.piece("place", [body.frame(), body.surface_in(), grid()], shade.Glsl"""
         uniform sampler2DShadow t6_shade;
         const int WOOD = ${growth.WOOD.to_i32()}, STEM = ${growth.STEM.to_i32()}, TENDRIL = ${growth.TENDRIL.to_i32()}, ROOT = ${growth.ROOT.to_i32()};
         const int LEAF = ${growth.LEAF.to_i32()}, PETAL = ${growth.PETAL.to_i32()}, BUD = ${growth.BUD.to_i32()}, MOSS = ${growth.MOSS.to_i32()}, BLADE = ${growth.BLADE.to_i32()}, HEART = ${growth.HEART.to_i32()}, GROUND = ${growth.GROUND.to_i32()};
@@ -75,7 +76,7 @@ fn place() -> shade.Piece {
           if (any(greaterThan(abs(q - 0.5), vec3(0.499)))) return 1.0;
           bool living = mediums.x < 0.5;
           for (int i = 0; i < 3; ++i) if (s_passed[i] > 0.0) living = mediums[i + 1] < 0.5;
-          float a = living ? dice(gl_FragCoord.xy) * 6.283 : 0.4, sum = 0.0;
+          float a = living/*~held*/ ? dice(gl_FragCoord.xy) * 6.283 : 0.4, sum = 0.0;
           vec2 r = vec2(cos(a), sin(a)) * 1.7 / float($SHADE_WIDE);
           sum += texture(t6_shade, vec3(q.xy + r, q.z)) + texture(t6_shade, vec3(q.xy - r, q.z));
           r = vec2(-r.y, r.x) * 0.55;
@@ -166,4 +167,7 @@ fn place() -> shade.Piece {
           return normalize(n - cross(along, n) * slope.x - along * slope.y);
         }
         """)
+    // At the border one goes over into the other point by point.
+    if rot.ON { return body.taught(move p, [], [("held", " && (s_rot.y < 0.5 || s_rot.w <= 0.0 && s_rot.x < 0.05 * dice(gl_FragCoord.yx))")]) }
+    p
 }

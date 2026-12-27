@@ -16,7 +16,7 @@ namespace medium
 // - `clear_`: How much of a place in a meadow the haze leaves. Far off the grass thins out to nothing, so it goes into whatever air or page is behind it.
 // - Blades thinner than a point shine as a coat and not one by one.
 fn living() -> shade.Piece {
-    shade.piece("living", [place()], shade.Glsl"""
+    let p = shade.piece("living", [place()], shade.Glsl"""
         vec3 sky(vec3 way) {
           return mix(vec3(0.25, 0.33, 0.10), mix(vec3(0.80, 0.86, 0.84), vec3(0.34, 0.56, 0.86), smoothstep(0.0, 0.9, way.y)), smoothstep(-0.35, 0.25, way.y));
         }
@@ -124,6 +124,7 @@ fn living() -> shade.Piece {
             through *= mix(vec3(0.62, 0.95, 1.5), vec3(1.35, 1.08, 0.9), warm);
             deep *= mix(1.0, mix(0.32, 1.0, smoothstep(0.20, 0.62, p.land.y * 0.8 + 0.45 * p.open)), on * (1.0 - 0.5 * p.land.z));
           }
+          /*~rots*/
           float day = dot(n, l), shade = p.lit, open = mix(p.kind == GROUND ? 0.85 : 0.22, 1.0, p.open) * deep;
           vec3 light = sunny * shade * max(day, 0.0) * mix(1.0, deep, 0.5) + sky(n) * open * 0.70;
           vec3 c = flesh * light;
@@ -137,7 +138,10 @@ fn living() -> shade.Piece {
           float mirror = (0.04 + 0.96 * pow(1.0 - max(dot(p.v, h), 0.0), 5.0)) * a2 / (d * d) * 0.25 / max(a + (1.0 - a) * max(dot(n, p.v), 0.1), 0.1);
           c += sunny * shade * max(day, 0.0) * min(mirror, 6.0) * shine;
           c += sky(reflect(-p.v, n)) * (0.035 + 0.5 * film_ * (1.0 - gloss)) * shine * open;
+          /*~moon*/
           return film(c);
         }
         """)
+    if rot.ON { return body.taught(move p, [decay_living(), moon()], [("rots", "living_rot(p, flesh, through, n, gloss, shine, deep);"), ("moon", "c = living_edge(p, c * moonlight() + kept_);")]) }
+    p
 }

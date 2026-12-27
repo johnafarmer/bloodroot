@@ -1,0 +1,4 @@
+Package {
+    name: "rot"
+    deps: [Dep { name: "growth" }]
+}

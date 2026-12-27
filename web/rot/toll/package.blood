@@ -1,0 +1,5 @@
+Package {
+    name: "toll"
+    entry: "toll.main"
+    deps: [Dep { name: "growth" }, Dep { name: "rot" }, Dep { name: "body" }]
+}

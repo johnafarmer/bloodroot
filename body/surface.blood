@@ -6,7 +6,7 @@ pub fn surface_out() -> shade.Piece { surface("surface_out", "out") }
 pub fn surface_in() -> shade.Piece { surface("surface_in", "in") }
 
 fn surface(name: str, way: str) -> shade.Piece {
-    shade.piece(name, [], shade.Glsl"""
+    let p = shade.piece(name, [], shade.Glsl"""
         $way vec3 s_at;
         $way vec3 s_normal;
         $way vec3 s_along;
@@ -14,5 +14,8 @@ fn surface(name: str, way: str) -> shade.Piece {
         $way vec4 s_life;
         $way vec3 s_passed;
         flat $way vec2 s_who;
+        /*~rots*/
         """)
+    if rot.ON { return taught(move p, [], [("rots", "$way vec4 s_rot;")]) }
+    p
 }

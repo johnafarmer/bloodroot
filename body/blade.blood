@@ -15,7 +15,7 @@ fn standing(r: f32) -> f32 { std.f32.PI * THIN * THIN * DENSE * std.f32.ln(1.0 +
 
 fn blade() -> shade.Piece {
     let round_: f32 = std.f32.PI * THIN * THIN * DENSE
-    shade.piece("blade", [frame(), forces(), ground()], shade.Glsl"""
+    let p = shade.piece("blade", [frame(), forces(), ground()], shade.Glsl"""
         struct Blade {
           vec3 foot;
           /// Which way it leans, along the ground.
@@ -174,10 +174,13 @@ fn blade() -> shade.Piece {
         vec2 blows(Blade b, vec3 passed) {
           vec3 f = force(b.foot + vec3(b.own, 0.0, 0.0) * 0.15, passed), finger = pressed(vec3(b.foot.x, touch.y, b.foot.z), 0.16);
           vec2 w = f.xz * b.supple * 1.5 + vec2(-b.lean.y, b.lean.x) * f.y * 0.16;
+          /*~drift*/
           return w / (1.0 + 0.3 * length(w)) + finger.xz * 3.2;
         }
 
         /// 0 before its birth, 1 at its full size.
         float grown_(Blade b) { float x = clamp((time.x - b.birth) / b.span, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
         """)
+    if rot.ON { return taught(move p, [], [("drift", "if (slack_ > 0.0) w = mix(w, current(b.foot, passed).xz * b.supple, slack_);")]) }
+    p
 }

@@ -1,12 +1,13 @@
 # The shape every part builds on
 
-Six packages, each needing only the ones above it.
+Seven packages, each needing only the ones above it.
 
 | Package | Holds |
 | --- | --- |
 | `shade` | Programs for the graphics card, put together from named pieces of text. |
 | `stage` | What Blood can ask of the graphics card. `web/stage.js` carries it out in WebGL2. |
 | `growth` | Plants as plain data. It knows no graphics, so a film or a tool can use it alone. |
+| `rot` | How a grown plant dies, as plain data too: one file for each way, and what they share. Only the builds that know rot use it. |
 | `body` | Vertex programs that turn that data and one moment into surfaces, and the forces that move them. |
 | `medium` | What a surface is painted with, and the pass that finishes the picture. |
 | `view` | One plant on one canvas: camera, changes of medium, touch, and the doors a page calls. |
@@ -36,7 +37,32 @@ What of it is drawn, and how finely, follows from the picture:
 
 Every picture is a pure function of the life time, the clock, the wind, the touch and the list of changes. Nothing may remember the frame before.
 
-What does not move holds still. No chance is drawn anew from one frame to the next, and nothing hand-made is tied to the screen but the paper and the squares. The pen's pressure lies on the skin of a leaf and travels with it. The squares of pixel art lie still on the screen, so wind and touch move a place there by whole squares (`squared` in `body/forces.blood`), and the life and the camera go on in 128 held drawings (`App.held`). `tools/steady.mjs` shows whether it is so.
+What does not move holds still. No chance is drawn anew from one frame to the next, and nothing hand-made is tied to the screen but the paper and the squares. The pen's pressure lies on the skin of a leaf and travels with it. The squares of pixel art lie still on the screen, so wind and touch move a place there by whole squares (`squared` in `body/forces.blood`), and the life, the death and the camera go on in 128 held drawings (`App.held`). `tools/steady.mjs` shows whether it is so.
+
+## A dying plant
+
+`rot.die(way, plant, why)` answers a `Rot`: a whole death, worked out once and never stepped. `why` says at which moment of life it begins, with which seed, and where somebody touched the plant, if anybody did. That is a place on the plant and never a point of the screen, so the element can keep it when its canvas is lost or it moves in the page. Its moments run from 0 to 1 on a clock of their own, so `growth` and `rot` do not depend on each other. What was not born when it began never is, so another `growth` is another death.
+
+- **A `Decay`** is what rot does to a place, wherever that is: when it is `taken`, how `wet` it gets, how fast its flesh is `eaten`, and when the new life has `held` it. Every sample, organ and place of the hull has one.
+- **A `Limb`**, one for each sample, says when it `yields` to its own weight and how long that `takes`, where it lies in the end (`fallen`), what share of its thickness is `left` by the moment it is `spent`, more than 1 for one that swells, and how far a current `sways` it. A stem that is `eaten` has no veins to keep and splits: its rings open at their seam, on the side it leans to, and one sees into the dark between two lips. Bark tears.
+- **A `Fall`**, one for each organ, says when it `lets_go`, how long it falls, where its foot `lands` and how it lies there, and before that how far it `wilts` and `curls`. `runs` is how long rot takes from its tip to its foot. What lands on a stump goes down with it (`bed`), and what the new life takes for its own is gone from there (`given`).
+- **A `Turn`**, part of a `Fall`, is what an organ becomes: a `BELL` or an `ARM`, when, how long it is then, and which bell it beats with. All parts of one bell share the middle they rise to. `body/turning.blood` forms them out of the shape they had, and lets a few flowers of a wet field do the same.
+- **A `Cave`**, one for each place of the hull, says where that sinks to and when.
+- **`blight`** is all there is for a field, whose blades live in no memory: up to four places where rot starts, how long it takes to the end of the field, how ragged its edge is, and how long after it a blade lies down. `dies` in `body/rotting.blood` works out the rest for any place on the ground, as `comes` does for birth.
+- **`current`** is how strongly a slow current, which is not the wind, moves whatever rot has made wet and slack, and the new life. It comes and goes with the wind, so with none all holds still. In it a stem goes softly, and what lets go sinks and rocks. `slacks` and `current` in `body/forces.blood` say it to the card, on the clock of each medium.
+- **`after`** is the new life: a second `growth.Plant`, whose births are moments of the death. In a field its places count up from the ground.
+- **`stirs`** says how the new life moves, with one `Limb` for each of its samples: it swings from where it grew to where it hangs in the end, as a dying stem does, and may stretch on the way. Left empty, it stays where it grew.
+- **`withers`** says how long a thing takes to hang its head and roll up. What shall hang still after that has less than 1. Its skin keeps its measure while it rolls up and shrinks, so that no hole and no vein wanders over it.
+- **`clear`** says how clear thin things get once they are dead: leaves, petals and green stems, never bark or soil.
+- **`dyes`** are four colors: what flesh turns to first, what it ends as, what is left of it, and the new life. **`edge`** is the color of the line where life ends, and how strongly it shows.
+
+`Rot.pose` puts the plant where it is at one moment, always from rest. Each piece of a stem swings from the way it stood to the way it lies, on from where its parent has got to, so no stem gets longer or shorter. The body lays that on the card in place of the plant at rest, and a finger looks at the very same plant. Tufts of moss, of which a stump has thousands, only go down with the place they stand on: the card is told once where to and by when, and works that out alone (`Rot.movers` has all others). The card is told only when the moment has changed. The new life is drawn by the programs of the plant with the death in `time.x`, and `time.w` is 1 for it.
+
+What flies or rises rides on the tip of a stem that is too thin to be seen, so its way is worked out once like everything else. Four fallen leaves lie down as the wings of a moth and are `given` to it, and it goes up such a stem to where leaves hung. Only once it sits does it move by the clock, as far as the wind lets it.
+
+### Two builds from one source
+
+`rot.ON` in `rot/on.blood` is false, so the compiler leaves everything out that asks for it. `build.sh` turns it over in a copy of the source under `dist/rot/` and builds that as well. Where rot adds to a program of the card, its text has a mark, `/*~name*/`, and `body.taught` puts the words there. In the green files a mark is a comment. `web/bloodroot-rot.js` is the element of `web/bloodroot.js` with two more attributes.
 
 ## From a body to a medium
 
@@ -49,8 +75,15 @@ What does not move holds still. No chance is drawn anew from one frame to the ne
 | `s_life` | Time since birth (grass ripens faster, so it counts faster there), how unfolded 0 to 1, openness to the sky 0 to 1, how much light passes through 0 to 1. On soil the second is how far the undergrowth covers it. |
 | `s_passed` | How far each of the three fronts has gone past this place. Below 0 it has not come yet. |
 | `s_who` | The kind (`THREAD` is the crown of threads in a flower, `STAR` a small white petal, `CAP` a mushroom with its foot at 0 to 0.45 along and its gills at 0.45 to 0.6), numbered in `growth/plant.blood`, and a number from 0 to 1 of its own, or the axis. |
+| `s_rot` | Only where rot is known. How long ago rot reached this place, on the clock of the death: below 0 it has not come yet. Then 0 dry to 1 wet, how much of the flesh between the veins is gone, and how much the new life has taken hold here. At `rot` 0, and in the new life itself, the first is -1. In the new life the last is 1. |
 
 `medium_at(s_passed, seam)` answers the medium of a place and how near it lies to the front. Every medium reads the same names. A body never asks which medium paints it, except in `moved`, because each medium answers wind in its own way.
+
+How each medium paints rot is in a file of its own: `medium/decay_living.blood`, `decay_storybook.blood` and `decay_pixel.blood`. Each has `<medium>_bare`, whether nothing is left of a point, and `<medium>_rot`, what has become of its colors before the light falls on them. `medium/decay.blood` holds what they share. `<medium>_left` says how much of a point is there where it has gone clear. They read `s_rot` and the dyes and never ask which way is running. What is wet has a hand of its own in each: pale skins and clear bells in tissue, washes that run to the tip and ink that creeps on paper, and `pixel_wet` in squares. The bells above a meadow of squares are drawn by `medium/tufts.blood`. Pixel art takes the nearest color of its ramps for the dead, in `grave_colors`, so a dye never brings a color of its own there.
+
+What is clear lets through what stands behind it, whatever order the two are drawn in. So `medium.paint` first draws the new life, the stems and the ground alone, with all that is clear left out, while `wind.w` is 1. `medium/surface.blood` reads that picture behind each clear point. In living tissue a second look adds up the light that every skin holds, so where skin lies over skin it is brightest. Everywhere else two clear skins behind each other look like one. A way in which nothing gets clear pays nothing for it. The edge of what is eaten down to lace is as soft as a point: it takes only a part of a point's samples, so what stands behind it shows. No way should have both on one leaf: where a clear skin is laced as well, those samples show in it as a pattern of dots.
+
+`medium/moon.blood` is the light of the dark side, the same for every way. In the first half of a death a plant's day goes over to a cool moon: light in living tissue, blue paper in the storybook, and in pixel art one other color for each color of the ramps. By night a meadow lies in a green moon already. As it dies that one goes grey and cool instead, and what is drawn by hand no longer turns toward blue. The dyes are what an eye would see by day.
 
 ## Changes of medium
 
@@ -58,7 +91,7 @@ A front runs from where it was started along the sap line. For each axis, `growt
 
 ## One moment on the card
 
-`body/frame.blood` lists the numbers of a frame in one block, and `body.places()` says where Blood puts them. `time` is life and clock; `wind` is direction x and z, then strength; `touch` is place and pressure; `front` is how far each front has gone, then the seam's width; `mediums` is the first medium, then what each front brings; `screen_` is width and height, then how many points a square of pixel art takes, and how much of a meadow is night.
+`body/frame.blood` lists the numbers of a frame in one block, and `body.places()` says where Blood puts them. `time` is life and clock, then the death and 1 for the new life; `wind` is direction x and z, then strength, then 0, or 1 while only what stands behind the clear is drawn, or 2 while only the light in the clear is; `touch` is place and pressure; `front` is how far each front has gone, then the seam's width; `mediums` is the first medium, then what each front brings; `screen_` is width and height, then how many points a square of pixel art takes, and how much of a meadow is night.
 
 A vertex program runs through the eye's lens or the sun's, by `push[0].x`. Body numbers its things on the card from 1, medium from 100, view from 200.
 
@@ -77,9 +110,9 @@ An air is a place. `view/world.blood` follows the line of sight of the plant's o
 
 Each air is there by day and by night. `night` goes from 0 to 1 with every picture, so dusk can fall while somebody looks. The light comes from where the plant's own light comes from. The vine and the stump are never told what time it is: at night they stand where the moon falls through the leaves. Only a meadow, which fills the picture, is dimmed: `medium/night.blood` does it point by point, each in the way of its own medium, so two that share it are as dark as each is alone. `moon` in `web/plant.js` says how much of it is night. The air behind a living meadow lies in the same `dusk`, which `medium/night.blood` gives to both.
 
-## To add a plant or a medium
+## To add a plant, a medium or a way to rot
 
-A name is a number: its place in the lists of `web/plant.js`. The same number stands in Blood, so a new one goes at the end of each list. Nothing stops at a place that was missed, so build it and look at it on the page, alone, during a change, by day and by night.
+The name of a plant or a medium is a number: its place in the lists of `web/plant.js`. The same number stands in Blood, so a new one goes at the end of each list. A way to rot has its name in `rot/ways.blood` alone. Nothing stops at a place that was missed, so build it and look at it on the page, alone, during a change, by day and by night.
 
 A plant:
 
@@ -113,3 +146,23 @@ A medium:
 14. `web/page/page.js`: its name in `NAMES`, for the hint.
 15. `web/page/page.css`: room for one more leaf in `#mediums` on a narrow phone, and beside `#life` on a wide page.
 16. `tools/steady.mjs` and `tools/measure.mjs`: its name in what they draw when nobody says.
+
+A way to rot:
+
+1. `rot/<name>.blood`: one function that takes a grown plant and a `Cause` and answers a `Rot`. `rot/dry.blood` is the one to copy.
+2. `rot/ways.blood`: its line in `choose`. The attribute `way`, the tools and the tests take its name from there.
+3. `web/rot/words.js`: its title and its line on the page. Without them the page shows the bare name.
+
+All plants, all mediums, the camera, touch and the moon then work by themselves. `Rot.of(plant)` is a death in which nothing happens, and every line after it says one thing that does, in the order of `rot/dry.blood`: the dyes and the edge, the ground, when rot comes to each stem, what the stems do, what lets go and when, the field, and the new life. Keep every moment between 0.03 and 1, and let a few things happen at a time with rests between (`flushes`). It is built of these:
+
+- `inward` and `upward` give every sample its turn, from the tips to the root or from the root up, and both from where the plant was touched if it was.
+- `cave` lets a stump fall in. It comes first, since the rest lies down on it.
+- `slump` lays a stem down, parents before their children, as long as it was. `keeps` is the share of it that stays as it stood. A stem that climbs and the seedling that carries it stay (1), and on a stump a stem needs 0.2 to get clear of the rim, and 0.4 so that its end does not lie in the wood.
+- `queue` puts what hangs in the order it lets go in, and `drop` lets it go and finds it a place on the real ground. What is soft goes before what is woody: petals, then leaves and buds, then stems, on the average. A way that runs `upward` comes to the flowers last, so its leaves have to wait for them, as in `rot/foxfire.blood`.
+- `remains` finds a place on what is left, and `sprout` puts a stem of the new life there. `r.after.hang` hangs one thing on it, and `r.after.whorl` a ring of them, such as the petals of a flower.
+
+`eaten` is a speed: 4 takes all the flesh in a quarter of a death, and 1 in all of it. `held` lays a crust of the last dye on a place, in patches that grow together. `wet` above 0.5 is soaked, and then that crust is coral.
+
+New life can be formed like everything a plant is made of, and has one color, the last dye. Only a `LEAF` or a `LEAFLET` is painted as a wing there, a blade of grass as an empty sheath, and the kinds in `rot/rot.blood` each in their own way. In a field it has to be sized by `why.grown`, and there have to be fewer of it, because the camera stands close to a young one. Pixel art gives it the nearest of a few colors: pale ones, or coral for a dye that is much more red than blue. A new kind of organ is more: its number in `rot/rot.blood`, its form in `body/organ.blood`, and its paint in the three `medium/decay_<medium>.blood`. The moths are one to copy: `rot/moth.blood` and `body/moth.blood`. `rot/foxfire.blood` does without any, `rot/drowned.blood` turns flowers into bells, and in `rot/husk.blood` a body leaves the stem it was in.
+
+`blood test` holds every way to the same rules. To look at it: `bash build.sh rot`, then `node tools/sheet.mjs --subject vine --way <name>`, and a young field as well, with `--subject field --at 0.1,0.5`.

@@ -1,0 +1,227 @@
+// The husk: nothing falls, something leaves. The plant dries from its root up to a clear skin and stays where it is, down to the last tendril. Then its stem swells and
+// splits along the side it leans to. After a rest one soft body draws itself out of the stem's own path, bends over backward and hangs, and only then the wet sails at its
+// end fill and open. In a field
+// it comes out of many blades at once.
+namespace rot
+
+pub fn husk(p: growth.Plant, why: Cause) -> Rot {
+    let r = Rot.of(p)
+    let c = growth.Chance.of(why.seed ^ 7411)
+    r.dyes = [[0.85, 0.68, 0.37], [0.57, 0.45, 0.30], [0.95, 0.83, 0.55], [0.88, 0.95, 0.86]]
+    r.clear = 1.0
+    r.edge = [1.0, 0.90, 0.62, 0.9]
+    r.current = 0.6
+    r.blight = Blight { spread: 0.34, ragged: 0.12, yields: NEVER, ..r.blight }
+    if p.axes.len() == 0 {
+        // The line runs far there, and over many blades at once.
+        r.edge[3] = 0.44
+        r.out_of_blades(why, mut c)
+        return r
+    }
+
+    // It dries along the sap, from the root or from where it was touched. Dead wood has nothing left to dry.
+    // Like growth it goes in flushes, with rests between them.
+    let turn = [growth.flush(0.0, 1.0, 3.0, t) for t in upward(p, why)]
+    for i in 0..p.axes.len() {
+        if p.axes[i].kind == growth.WOOD { continue }
+        for k in p.axes[i].first.to_u64()..(p.axes[i].first + p.axes[i].count).to_u64() { r.limbs[k].decay.taken = 0.03 + 0.25 * turn[k] }
+    }
+    for i in 0..p.organs.len() {
+        let o = p.organs[i]
+        r.falls[i].decay.taken = 0.03 + 0.25 * between(p, turn, o.axis, o.sap)
+        r.falls[i].runs = 0.07
+        let own = luck(o, why.seed)
+        r.falls[i].curls = own.between(0.25, 0.7)
+    }
+    // Where the hull says that something of it is wood, a stump stands there.
+    let stump = false
+    for s in p.hull.skins { stump = stump || s[3] >= 0.0 }
+    if stump { r.out_of_bark(p, why) } else { r.out_of_stem(p, why) }
+    r
+}
+
+/// Which stem is the longest that has grown by now, and how much of it there is. If somebody touched one that is long enough, it is that.
+fn longest(p: growth.Plant, why: Cause) -> (u32, f32) {
+    let best: u32 = 0
+    let long: f32 = 0.0
+    for i in 0..p.axes.len() {
+        let a = p.axes[i]
+        if a.kind != growth.STEM || a.curl > 0.5 { continue }
+        let there: u32 = 0
+        while there < a.count && p.samples[(a.first + there).to_u64()].birth <= why.grown { there += 1 }
+        let much = std.num.max(there, 1).to_f32() * a.step - a.step
+        if why.from is .Some(from) && from.axis == i.to_u32() && much > 0.7 { return (from.axis, much) }
+        // A stout stem counts for more than a thin one.
+        if much * p.samples[a.first.to_u64()].radius > long * p.samples[p.axes[best.to_u64()].first.to_u64()].radius {
+            best = i.to_u32()
+            long = much
+        }
+    }
+    (best, long)
+}
+
+/// The stem swells, splits, and lets go of what was in it.
+fn Rot.out_of_stem(mut r: Rot, p: growth.Plant, why: Cause) {
+    let (axis, there) = longest(p, why)
+    if there < 0.05 { return }
+    let a = p.axes[axis.to_u64()]
+    let size = std.num.clamp(there / 1.7, 0.26, 1.0)
+    let inside = std.num.min(0.66 * size, there * 0.8)
+    // Out toward whoever looks, if the stem gives it the choice, and not too high up.
+    let want = if why.from is .Some(from) && from.axis == axis { from.sap - a.base } else { 0.42 * there }
+    let from: f32 = 0.0
+    let best: f32 = -9.0
+    for i in 0..=20 {
+        let s = std.num.clamp(want - 0.5 * inside + (i.to_f32() / 20.0 - 0.5) * 0.7 * size, 0.03 * there, there - inside)
+        let lean = growth.ahead(p.at(axis, a.base + s + 0.55 * inside).lean)
+        let good = lean[0] * 0.45 + lean[2] * 0.9 - 0.5 * std.f32.abs(s + 0.5 * inside - want) / size
+        if good > best {
+            best = good
+            from = s
+        }
+    }
+    from += a.base
+    for k in 0..a.count {
+        let u = (a.base + a.step * k.to_f32() - from) / inside
+        if u < -0.15 || u > 1.2 { continue }
+        let n = (a.first + k).to_u64()
+        let off = std.f32.abs(u - 0.5) * 2.0
+        let full = std.f32.smoothstep(1.38, 0.15, off)
+        r.limbs[n].left = growth.mix(1.0, std.num.max(0.074 * size / p.samples[n].radius, 1.0), full)
+        r.limbs[n].spent = std.num.max(0.33, r.limbs[n].decay.taken + 0.08)
+        // The middle opens first, and the split runs on to both ends.
+        r.limbs[n].decay.eaten = 1.0 / std.num.max(0.38 + 0.08 * off * off - r.limbs[n].decay.taken, 0.08) * std.f32.smoothstep(1.36, 1.1, off)
+    }
+    let rest: Vec<[f32; 3]> = []
+    for k in 0..RINGS { rest.push(p.at(axis, from + inside * k.to_f32() / (RINGS - 1).to_f32()).at) }
+    let out = growth.ahead(p.at(axis, from + 0.55 * inside).lean)
+    r.emerge(rest, out, Bow { long: 1.45 * size, stands: 0.16, steep: 1.40, hangs: 0.97, size, stout: 1.0, sails: size, spread: 0.0, birth: 0.12, grows: 0.0 })
+}
+
+/// The bark of a stump parts like a coat, from the top down, and what stood in the hollow leans out of it.
+fn Rot.out_of_bark(mut r: Rot, p: growth.Plant, why: Cause) {
+    r.hollow = true
+    // It parts where somebody touched it, and else along the old crack in the rim.
+    let seam: f32 = 1.15
+    if why.from is .Some(from) && from.axis == 0 { seam = std.f32.atan2(from.at[2], from.at[0]) }
+    let cell = std.f32.TAU / p.hull.across.to_f32()
+    for k in 0..r.caves.len() {
+        let h = growth.three(p.hull.places[k])
+        r.caves[k].decay.taken = 0.05 + 0.20 * std.num.min(std.f32.abs(h[1]), 0.9)
+        if p.hull.skins[k][3] < 0.0 { continue }
+        let away = std.f32.rem_euclid(std.f32.atan2(h[2], h[0]) - seam + std.f32.PI, std.f32.TAU) - std.f32.PI
+        let far = std.f32.abs(away)
+        let gape = 0.62 * std.f32.smoothstep(0.03, 0.50, h[1])
+        let turn = seam + (if away < 0.0 { -1.0 } else { 1.0 }) * (gape + far * (1.0 - gape / std.f32.PI))
+        let lapel = std.f32.exp(-far * 2.4) * gape
+        r.caves[k].to = growth.add(growth.scale(growth.ahead(turn), std.f32.hypot(h[0], h[2]) * (1.0 + 0.32 * lapel)), [0.0, h[1] - 0.06 * lapel, 0.0])
+        r.caves[k].yields = 0.30 + 0.09 * (1.0 - std.num.clamp(h[1] / 0.7, 0.0, 1.0))
+        r.caves[k].takes = 0.20
+        if far < cell * 1.6 && gape > 0.0 { r.caves[k].decay.eaten = 0.6 / std.num.max(r.caves[k].yields + 0.03 - r.caves[k].decay.taken, 0.05) }
+    }
+    let out = growth.ahead(seam)
+    let rest: Vec<[f32; 3]> = []
+    for k in 0..RINGS { rest.push(growth.add(growth.scale(out, 0.22), [0.0, 0.03 + 0.60 * k.to_f32() / (RINGS - 1).to_f32(), 0.0])) }
+    r.emerge(rest, out, Bow { long: 1.95, stands: 0.36, steep: 1.40, hangs: 0.97, size: 1.18, stout: 1.0, sails: 1.08, spread: 0.10, birth: 0.10, grows: 0.0 })
+}
+
+/// The body has so many samples.
+const RINGS: u64 = 60
+
+/// How the body goes from where it rests to where it hangs.
+@derive(Copy)
+struct Bow {
+    /// How long it is by then, up to which share of that it stands and how steeply, in radians, and by which share it has bent over and hangs.
+    long: f32
+    stands: f32
+    steep: f32
+    hangs: f32
+    /// 1 for the body in a vine.
+    size: f32
+    /// How stout its back is.
+    stout: f32
+    sails: f32
+    /// How wide its outer sails spread, 0 for a bell.
+    spread: f32
+    /// When it is there, and how long it takes to come up if it was not all there at once.
+    birth: f32
+    grows: f32
+}
+
+/// The body rests along `rest` until its back comes free. Then it stands up out of there, bends over toward `out`, and hangs.
+fn Rot.emerge(mut r: Rot, rest: [[f32; 3]], out: [f32; 3], b: Bow) {
+    let c = growth.Chance.of(rest.len().to_u32())
+    let axis = r.after.begin(FLESH, growth.NONE, 0.0, growth.length(growth.sub(rest[1], rest[0])))
+    let at = rest[0]
+    let across = growth.cross([0.0, 1.0, 0.0], out)
+    let side = growth.square(growth.unit(growth.sub(rest[1], rest[0])))
+    for k in 0..RINGS {
+        let u = k.to_f32() / (RINGS - 1).to_f32()
+        let was = growth.unit(growth.sub(rest[std.num.min(k + 1, RINGS - 1)], rest[std.num.min(k, RINGS - 2)]))
+        // Carried along without a twist, or its skin would tear between two rings.
+        side = growth.unit(growth.flat(side, was))
+        // Slender where it still sits in its skin, full in the back, slender again in the neck, and round where the sails begin.
+        let end = (u - 0.965) / 0.028
+        let thick = (0.010 + 0.030 * b.stout * (1.0 + 0.16 * std.f32.sin(u * 19.0) * std.f32.sin(u * 7.0 + 1.0)) * std.f32.smoothstep(0.0, 0.42, u) * (1.0 - 0.78 * std.f32.smoothstep(0.50, 0.90, u)) + 0.011 * std.f32.exp(-end * end)) * b.size
+        r.after.lay(growth.Sample { at: rest[k], birth: b.birth + b.grows * u, side, radius: thick, flex: 0.05 * u * u, swell: 0.42, open: 1.0, lean: 0.0 })
+        let l = still(at)
+        l.sways = 0.10 * u * u
+        // Its back comes first, then the neck, and the foot last.
+        l.yields = 0.46 + 0.14 * std.f32.abs(u - 0.38)
+        l.takes = 0.27
+        r.stirs.push(l)
+        let pitch = growth.mix(b.steep, -1.42, std.f32.smoothstep(b.stands, b.hangs, u))
+        let way = growth.add(growth.scale(out, std.f32.cos(pitch)), [0.0, std.f32.sin(pitch), 0.0])
+        way = growth.unit(growth.along(way, across, 0.30 * std.f32.sin(u * 5.0)))
+        at = growth.along(at, growth.unit(growth.blend(was, way, std.f32.smoothstep(0.04, 0.24, u))), b.long / (RINGS - 1).to_f32())
+    }
+    let sap = r.after.axes[axis.to_u64()].end()
+    let toward = r.after.heading(axis, sap)
+    let first: f32 = 0.42
+    let o = growth.Organ { kind: SAIL, axis, sap, birth: first, span: 0.53, size: 0.66 * b.sails, toward, face: growth.square(toward), off: [0.0, 0.0, 0.0], seed: 0.0, form: -b.spread, open: 1.0 }
+    r.after.whorl(mut c, o, 6, 0.3, 0.010 * b.size, 0.0, 0.05)
+    r.after.whorl(mut c, growth.Organ { form: 0.5 - 0.6 * b.spread, size: 0.84 * o.size / 0.66, birth: first + 0.03, span: o.span - 0.03, ..o }, 5, 0.8, 0.007 * b.size, 0.0, 0.05)
+    r.after.whorl(mut c, growth.Organ { kind: growth.THREAD, size: 0.68 * b.sails, birth: 0.70, span: 0.24, form: 3.6, ..o }, 5, 0.0, 0.004 * b.size, 0.0, 0.03)
+}
+
+/// In a field a pale strand comes up in each of a ring of blades. They lean together and wind round each other, and what they have become stands up and bends over.
+fn Rot.out_of_blades(mut r: Rot, why: Cause, mut c: growth.Chance) {
+    let size = growth.mix(0.24, 1.0, std.f32.smoothstep(0.1, 0.85, why.grown)) * 1.45
+    let at = [0.0f32, 0.0, 0.0]
+    if why.from is .Some(from) { at = growth.scale([from.at[0], 0.0, from.at[2]], 1.0 / std.num.max(growth.length([from.at[0], 0.0, from.at[2]]) / 1.4, 1.0)) }
+    r.blight.starts[0] = [at[0], at[2], 0.04]
+    let many: u32 = 11
+    for i in 0..many {
+        let turn = (i.to_f32() + 0.6 * c.part()) * std.f32.TAU / many.to_f32()
+        let ring = c.between(0.12, 0.42) * size
+        let high = c.between(0.55, 0.78) * size
+        let birth = 0.14 + 0.08 * c.part()
+        let foot = growth.along([at[0], -0.02, at[2]], growth.ahead(turn), ring)
+        let lean = growth.unit(growth.along([0.0, 1.0, 0.0], growth.ahead(turn + c.between(-1.0, 1.0)), 0.22))
+        let strand = r.after.begin(FLESH, growth.NONE, 0.0, high / 31.0)
+        for k in 0..32 {
+            let u = k.to_f32() / 31.0
+            r.after.lay(growth.Sample { at: growth.along(foot, lean, high * u), birth: birth + 0.16 * u, side: growth.square(lean), radius: 0.0125 * size * (0.8 + 0.4 * (i % 3).to_f32() * 0.5) * (0.35 + 0.65 * std.f32.smoothstep(0.0, 0.3, u)) * (1.0 - 0.75 * u * u), flex: 0.02 * u * u, swell: 0.2, open: 1.0, lean: 0.0 })
+            let wound = std.f32.smoothstep(0.0, 0.62, u)
+            let to = growth.along([at[0], -0.02 + high * 1.12 * u, at[2]], growth.ahead(turn + 4.6 * u * u), growth.mix(ring, 0.024 * size, wound))
+            let l = still(to)
+                l.sways = 0.01 * u
+            l.yields = 0.38 + 0.05 * u
+            l.takes = 0.22
+            r.stirs.push(l)
+        }
+        // The blades it came out of stand round its foot, split and empty, and lean away from it.
+        for k in 0..7 {
+            let way = growth.ahead(turn + (k.to_f32() + c.part()) * 0.9)
+            let toward = growth.unit(growth.along([0.0, 1.0, 0.0], way, c.between(0.25, 0.75)))
+            r.after.hang(growth.Organ {
+                kind: growth.GRASS, axis: strand, sap: 0.0, birth: 0.05 + 0.03 * c.part(), span: 0.16, size: c.between(0.16, 0.36) * size, toward, face: growth.unit(growth.flat(way, toward)), off: growth.along([0.0, -0.01, 0.0], way, 0.014 * size),
+                seed: c.part(), form: 0.0, open: 1.0
+            })
+        }
+    }
+    let rest: Vec<[f32; 3]> = []
+    for k in 0..RINGS { rest.push([at[0], (0.10 + 0.52 * k.to_f32() / (RINGS - 1).to_f32()) * size, at[2]]) }
+    // It leans and bends over beside the first look, and a little toward it.
+    r.emerge(rest, growth.ahead(-0.10 + 0.84 * (1.0 - why.grown)), Bow { long: 1.50 * size, stands: 0.54, steep: 1.16, hangs: 0.90, size, stout: 0.62, sails: 0.68 * size, spread: 0.26, birth: 0.32, grows: 0.10 })
+}

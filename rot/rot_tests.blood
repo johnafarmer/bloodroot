@@ -1,0 +1,113 @@
+namespace rot
+
+fn why() -> Cause { Cause { grown: 1.0, reach: 30.0, seed: 1, from: .None } }
+
+test "every way has a name, and none comes after the last" {
+    assert name_of(0) == "dry"
+    let n: u32 = 0
+    while name_of(n) != "" { n += 1 }
+    assert name_of(n + 5) == ""
+}
+
+test "at the beginning of a death nothing has moved" {
+    for subject in [growth.VINE, growth.STUMP] {
+        let p = growth.grow(subject, 1)
+        let now = die(0, p, why()).pose(p, 0.0)
+        for i in 0..p.samples.len() { assert growth.length(growth.sub(p.samples[i].at, now.plant.samples[i].at)) < 0.002 }
+        for i in 0..p.organs.len() { assert growth.length(growth.sub(foot_of(p, p.organs[i]), foot_of(now.plant, now.plant.organs[i]))) < 0.002 }
+    }
+}
+
+test "a stem keeps its length on the way down, and what falls lies on the ground" {
+    let p = growth.grow(growth.VINE, 1)
+    let r = die(0, p, why())
+    for m in [0.45f32, 0.6, 0.75, 1.0] {
+        let now = r.pose(p, m)
+        for a in p.axes {
+            for k in a.first.to_u64()..(a.first + a.count - 1).to_u64() {
+                let was = growth.length(growth.sub(p.samples[k + 1].at, p.samples[k].at))
+                assert std.f32.abs(growth.length(growth.sub(now.plant.samples[k + 1].at, now.plant.samples[k].at)) - was) < 0.0005
+            }
+        }
+        if m < 1.0 { continue }
+        for i in 0..p.organs.len() {
+            if r.falls[i].lets_go > 1.0 { continue }
+            let foot = foot_of(now.plant, now.plant.organs[i])
+            assert std.f32.abs(foot[1] - r.floor(p, foot)) < 0.03
+        }
+    }
+}
+
+test "what leaves the husk lies inside the stem until that has split, and hangs clear of it in the end" {
+    for seed in [1u32, 5, 9] {
+        let p = growth.grow(growth.VINE, seed)
+        let r = husk(p, Cause { grown: 1.0, reach: 30.0, seed, from: .None })
+        let skin = r.pose(p, 0.44).plant
+        let body = r.stir(0.44).plant
+        let end = r.stir(1.0).plant
+        for k in 1..body.samples.len() { assert growth.dot(r.after.samples[k - 1].side, r.after.samples[k].side) > 0.9 }
+        for k in 0..body.samples.len() {
+            let near: f32 = 9.0
+            let far: f32 = 9.0
+            for s in skin.samples {
+                near = std.num.min(near, growth.length(growth.sub(s.at, body.samples[k].at)) - s.radius)
+                far = std.num.min(far, growth.length(growth.sub(s.at, end.samples[k].at)))
+            }
+            assert near <= 0.0
+            // Its foot stays where it was.
+            if k == 0 { assert far < 0.02 }
+        }
+        assert end.samples[end.samples.len() - 1].at[1] > 0.3
+    }
+}
+
+test "something lives after every plant, however young it was, and its wings are where its leaves lay" {
+    for subject in [growth.VINE, growth.STUMP, growth.FIELD] {
+        let p = growth.grow(subject, 1)
+        for grown in [0.05f32, 0.5, 1.0] {
+            let r = die(0, p, Cause { grown, reach: 30.0 * grown * grown, seed: 1, from: .None })
+            assert r.after.organs.len() > 0
+            for o in r.after.organs { assert o.birth > 0.03 && o.birth + o.span < 1.0 }
+            for f in r.falls { assert f.given > 1.0 || f.lets_go + f.takes < f.given }
+        }
+    }
+}
+
+test "in a current stems keep their length, and all of a bell rises as one" {
+    for subject in [growth.VINE, growth.STUMP] {
+        let p = growth.grow(subject, 1)
+        for from in [Option<Place>.None, .Some(Place { at: [0.0, 0.0, 0.0], axis: (p.axes.len() / 2).to_u32(), sap: p.axes[p.axes.len() / 2].end() })] {
+            let r = drowned(p, Cause { grown: 1.0, reach: 30.0, seed: 1, from })
+            let now = r.pose(p, 1.0)
+            for a in p.axes {
+                for k in a.first.to_u64()..(a.first + a.count - 1).to_u64() {
+                    let was = growth.length(growth.sub(p.samples[k + 1].at, p.samples[k].at))
+                    assert std.f32.abs(growth.length(growth.sub(now.plant.samples[k + 1].at, now.plant.samples[k].at)) - was) < 0.0005
+                }
+            }
+            for i in 0..p.organs.len() {
+                let f = r.falls[i]
+                if f.turn.into == growth.NONE { continue }
+                assert f.turn.at > 0.0 && f.turn.at + f.turn.takes <= 1.0 && f.lets_go + f.takes <= 1.0
+                assert growth.length(growth.sub(foot_of(now.plant, now.plant.organs[i]), f.lands)) < 0.002
+                assert f.lands[1] > 0.1
+            }
+            for s in r.after.samples { assert s.birth > 0.03 && s.birth <= 1.0 }
+        }
+    }
+}
+
+test "in a field nothing comes of a place where nothing had grown" {
+    let p = growth.grow(growth.FIELD, 1)
+    for reach in [0.0f32, 0.8, 2.0] {
+        for way in 0..ways() {
+            let r = die(way, p, Cause { grown: 0.5, reach, seed: 1, from: .None })
+            assert r.after.axes.len() > 0
+            if name_of(way) == "husk" { continue }
+            for a in r.after.axes {
+                let at = r.after.samples[a.first.to_u64()].at
+                assert std.f32.hypot(at[0], at[2]) < 0.4 + reach
+            }
+        }
+    }
+}

@@ -1,0 +1,141 @@
+// How living tissue rots: in the tissue itself, before the light falls on it. It loses its water and its green, lets the light through brown, and goes from between the veins.
+namespace medium
+
+// Notes on its text, which travels to the card without them:
+// - The dyes are what an eye sees, and light falls on `raw` ones.
+// - Dry flesh is dull and thin and wrinkles. Wet flesh is dark, and its slack skin shines.
+// - `coral_`: Coral has pores and pale young ends.
+// - `bell_skin`: The skin of a bell keeps the color of the petals it was, lets nearly all light through, and is brightest where it is seen edge on. No
+//   shade falls on it, for the soft edge of a shade is grain, and grain would crawl over a skin that swims.
+// - `kept_`: Light that got into a clear skin and stays in it. It is the last warm light there is, so no moon falls on it.
+// - `living_glow`: What each skin adds to the light of those before it, however many there are: where skin lies over skin it is brightest.
+// - `living_left`: A clear skin is seen by its veins and by its edge, where one looks along it.
+// - `living_edge`: The last sap leaves as light, brightest in the veins. No lamp falls on that, so it comes after the light.
+// - Ahead of the rot a leaf is already yellow at its edge.
+fn decay_living() -> shade.Piece {
+    shade.piece("decay_living", [decay()], shade.Glsl"""
+        vec3 raw_(vec3 c) { return c * c * 0.62; }
+
+        vec3 kept_ = vec3(0.0);
+
+        bool living_bare(Place p) { return torn_(p) || lace_left(p) < 0.03; }
+
+        void coral_(Place p, inout vec3 flesh, inout vec3 through, inout vec3 n, inout float gloss, inout float shine, inout float deep) {
+          vec4 pore = bark(p.at.x, p.at.y, max(s_skin.z, 0.006), vec2(9.0, 9.0));
+          float pit = smoothstep(0.02, 0.24, pore.a), young = smoothstep(0.10, 0.0, s_life.x);
+          vec3 dye_ = raw_(reef(p.own)) * vec3(1.35, 1.15, 1.10);
+          flesh = mix(dye_, vec3(0.92, 0.80, 0.66), 0.75 * young + 0.10 * pore.r) * (0.50 + 0.50 * pit);
+          through = flesh * 0.9; n = normalize(n + (pore.rgb - 0.5) * 0.5); gloss = 0.45; shine = 0.7; deep = 1.0;
+        }
+
+        void bell_skin(Place p, inout vec3 flesh, inout vec3 through, float k) {
+          float edge = pow(1.0 - abs(dot(p.n, p.v)), 2.0), rib = max(p.rib, p.vein), low = p.at.y;
+          vec3 own = flesh / max(max(flesh.r, max(flesh.g, flesh.b)), 0.05);
+          vec3 skin = p.kind == THREAD || p.kind == HEART ? mix(own, vec3(0.74, 0.66, 1.0), 0.8) : mix(own, mix(vec3(0.72, 0.60, 1.0), vec3(0.96, 0.74, 0.98), smoothstep(0.3, 1.0, low)), 0.42);
+          flesh = mix(flesh, skin * 0.26, k);
+          kept_ = k * skin * (p.kind == THREAD || p.kind == HEART ? 0.10 : 0.060 + 0.26 * edge + 0.10 * rib + 0.16 * smoothstep(0.84, 1.0, low));
+          through = mix(through, skin * (0.9 + 2.2 * edge) + vec3(0.9, 0.5, 0.9) * rib * 0.8 + vec3(0.7, 0.7, 1.1) * smoothstep(0.86, 1.0, low), k);
+        }
+
+        float living_left(Place p) {
+          float clear = clear_as(p), side = 1.0 - abs(dot(p.n, p.v));
+          float k = glass(p);
+          if (k > 0.0) return 1.0 - k * (0.02 + 0.98 * (p.kind == THREAD || p.kind == HEART ? 0.45 * p.at.y : 0.52 * (1.0 - side * side) * (1.0 - 0.7 * p.at.y * p.at.y) * (1.0 - 0.6 * p.vein)));
+          if (p.kind == SAIL) return clamp(0.46 + 0.4 * rays(p) + 0.8 * side * side + 0.6 * smoothstep(0.45, 0.0, p.at.y) + 0.25 * exp(-max(p.rim, 0.0) / max(0.006, 1.3 * p.point)), 0.0, 0.98);
+          // Low down the blades close, so what stands among them has its feet in the grass.
+          if (p.kind == BLADE || p.kind == SEED) return 1.0 - 0.42 * clear * smoothstep(0.25, 0.75, p.at.y);
+          return 1.0 - clear * (1.0 - 0.9 * lip_(p)) * (1.0 - clamp(0.16 + 0.66 * max(p.rib, 0.8 * p.vein) + 0.70 * side * side, 0.0, 0.98));
+        }
+
+        vec3 held_(float g) { return raw_(dye(0)) * mix(vec3(1.0), vec3(1.10, 0.92, 0.70), g); }
+
+        vec3 living_glow(Place p) {
+          float side = 1.0 - abs(dot(p.n, p.v));
+          return clear_as(p) * (axis_(p.kind) ? 0.5 : 1.0) * dye(0) * vec3(1.0, 0.86, 0.60) * (0.10 + 0.22 * side * side + 0.12 * max(p.rib, p.vein));
+        }
+
+        void living_rot(inout Place p, inout vec3 flesh, inout vec3 through, inout vec3 n, inout float gloss, inout float shine, inout float deep) {
+          if (hollow_) { flesh = raw_(dye(1)) * 0.30; through = vec3(0.0); gloss = 0.9; shine = 0.1; deep = 0.5; kept_ = raw_(dye(1)) * vec3(1.0, 0.7, 0.4) * 0.035; return; }
+          if (newborn(p) && p.kind == BLADE) {
+            // The blade that a strand came out of: an empty sheath, split and dry.
+            flesh = raw_(mix(dye(1), dye(0), p.at.y)) * (0.5 + 0.7 * p.at.y); through = flesh * 1.5; gloss = 0.6; kept_ = flesh * 0.5 * p.at.y;
+            return;
+          }
+          if (p.kind == SPROUT) {
+            if (soaked()) { coral_(p, flesh, through, n, gloss, shine, deep); return; }
+            float g = texture(t5_grain, vec2(p.at.x, p.at.y * 3.0) * 1.5).r;
+            flesh = raw_(dye(3)) * (0.7 + 0.7 * g); through = flesh * 0.4; gloss = 0.85; shine = 0.3;
+            return;
+          }
+          if (p.kind == ARM) {
+            flesh = mix(raw_(dye(3)) * 1.6, vec3(1.0, 0.93, 0.70), smoothstep(0.1, 0.9, p.at.y)); through = flesh; gloss = 0.4; shine = 0.6; deep = 1.0;
+            return;
+          }
+          if (p.kind == FUR || newborn(p) && p.kind == LEAF) {
+            vec4 g = texture(t5_grain, p.skin * 2.3);
+            vec3 dark = raw_(dye(1)) * (0.35 + 0.5 * g.g);
+            float veins = max(p.rib, 0.85 * p.vein), dusk_ = max(0.85 * smoothstep(0.40, 0.05, p.at.y + 0.2 * (g.r - 0.5)), 0.7 * smoothstep(0.012, 0.0, p.rim));
+            flesh = p.kind == FUR ? mix(dark, raw_(dye(2)), 0.55 * g.r) : mix(raw_(dye(3)) * (0.80 + 0.35 * g.r), dark, max(max(0.75 * veins, dusk_), 0.8 * smoothstep(0.045, 0.02, abs(eye_ring(p) - 0.085))));
+            through = p.kind == FUR ? vec3(0.0) : flesh * 0.7; gloss = 0.8; shine = 0.35; deep = 1.0;
+            return;
+          }
+          if (newborn(p)) {
+            float side = 1.0 - abs(dot(n, p.v)), ray = p.kind == SAIL ? rays(p) : 0.0;
+            float rib = axis_(p.kind) ? 0.5 + 0.5 * cos(p.at.x * 6.28318 * 9.0) : ray;
+            // Near its foot it still has the color of the skin it came from.
+            vec3 own = raw_(axis_(p.kind) ? mix(mix(dye(2), dye(3), 0.35), dye(3), smoothstep(0.02, 0.34, p.at.y)) : dye(3));
+            flesh = own * mix(1.0, axis_(p.kind) ? 0.52 : 0.8, rib) * mix(vec3(1.0), vec3(1.0, 0.86, 0.94), p.kind == SAIL ? p.at.y : 0.0);
+            through = own * 1.3; p.thin = p.kind == SAIL ? 1.0 : 0.45;
+            // Light goes through a sail, so one throws no hard shade on the next.
+            p.lit = p.kind == SAIL ? 0.72 : max(p.lit, 0.55); p.open = max(p.open, 0.75); deep = 1.0;
+            gloss = 0.30; shine = p.kind == SAIL ? 0.5 : 1.1;
+            // Where it comes out of the ground or out of its skin it is in the dark.
+            if (axis_(p.kind)) { float up = smoothstep(0.0, 0.10, p.at.y); own *= 0.25 + 0.75 * up; flesh *= 0.25 + 0.75 * up; deep = 0.3 + 0.7 * up; }
+            kept_ = own * (0.05 + 0.35 * side * side + 0.16 * ray) * mix(vec3(1.0), vec3(0.7, 0.95, 1.15), side);
+            return;
+          }
+          float bell = glass(p);
+          vec3 t = turned_(p) * (1.0 - bell);
+          if (soaked() && petals(p.kind)) t.x *= 0.45;
+          if (t.x > 0.0) {
+            float wet = s_rot.y, g = texture(t5_grain, p.skin * 2.3).r;
+            vec3 dead = mix(raw_(dye(0)), raw_(dye(1)) * (0.65 + 0.7 * g), t.y);
+            dead = mix(dead, raw_(dye(2)) * (0.75 + 0.4 * g), t.z);
+            if (woody(p.kind)) t.x *= 0.45;
+            if (p.kind == MOSS) { t.x *= 0.85; dead *= 0.5 + 0.8 * p.at.y; }
+            if (p.kind == GROUND) t.x *= p.field ? 0.55 * max(p.cover, 0.3) : 0.3;
+            flesh = mix(flesh, dead, t.x);
+            through = mix(through, dead * mix(vec3(1.5, 1.05, 0.55), vec3(0.55, 1.05, 1.0), wet) * (1.0 - 0.45 * t.y), t.x);
+            n = normalize(n + (texture(t5_grain, p.skin * 5.0).rgb - 0.5) * 0.5 * t.y * (1.0 - wet));
+            gloss = mix(gloss, mix(0.85, 0.34, wet), t.x);
+            shine = mix(shine, mix(0.22, 0.7, wet), t.x);
+            float clear = clear_as(p);
+            if (clear > 0.0) {
+              flesh *= 1.0 - 0.80 * clear;
+              through = mix(through, raw_(mix(dye(0), dye(2), 0.4 * g)) * 1.6, clear); p.thin = max(p.thin, 0.9 * clear);
+              p.lit = max(p.lit, 0.65 * clear); p.open = max(p.open, 0.8 * clear);
+              gloss = mix(gloss, 0.30, clear); shine = mix(shine, 1.4, clear); deep = mix(deep, 1.0, clear);
+              float side = 1.0 - abs(dot(n, p.v));
+              // Where it has split, its lips are thick and catch the most.
+              if (axis_(p.kind) && s_rot.z > 0.45) side = max(side, 0.55 + 0.6 * lip_(p));
+              kept_ = clear * held_(g) * (0.30 + 2.6 * side * side + 2.0 * max(p.rib, 0.8 * p.vein)) * (0.55 + 0.45 * p.lit);
+            }
+          }
+          if (bell > 0.0) { bell_skin(p, flesh, through, bell); gloss = mix(gloss, 0.24, bell); shine = mix(shine, 0.8, bell); deep = mix(deep, 1.0, bell); p.lit = mix(p.lit, 0.8, bell); }
+          float on = crust(p);
+          if (on > 0.0 && axis_(p.kind) && soaked()) {
+            vec3 crusted = flesh, thin = through;
+            coral_(p, crusted, thin, n, gloss, shine, deep);
+            flesh = mix(flesh, crusted, on); through = mix(through, thin, on);
+            return;
+          }
+          if (on > 0.0) {
+            float g = texture(t5_grain, s_at.xy * 6.0 + s_at.z * 4.0).g;
+            flesh = mix(flesh, raw_(soaked() ? reef(reef_at(p)) : dye(3)) * (0.55 + 0.7 * g), on * 0.85);
+            gloss = mix(gloss, 0.9, on);
+          }
+        }
+
+        vec3 living_edge(Place p, vec3 c) { return mix(c, edge_() * edge_() * (1.0 + 0.8 * max(p.rib, p.vein)), 0.92 * border(p)); }
+        """)
+}

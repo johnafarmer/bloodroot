@@ -36,10 +36,10 @@ body::after { content: ""; position: fixed; inset: auto 0 0; height: 17.5rem; po
 #subjects { position: fixed; left: calc(var(--side) - .5rem); top: max(.7rem, env(safe-area-inset-top)); display: flex; color: var(--ink); font-size: 1.5rem }
 #subjects label { min-height: 48px; padding: .55rem .5rem 0; border-radius: 1rem 0 1rem 0 }
 /* A trunk may stand behind these words, so they bring a little of the air along. */
-#subjects label::before, #wind::before, #source::before { content: ""; position: absolute; inset: .2rem -.1rem; z-index: -1; border-radius: 50%; background: radial-gradient(closest-side, var(--round), color-mix(in srgb, var(--round) 0%, transparent)); opacity: .62 }
+#subjects label::before, #wind::before, #source::before, #other::before { content: ""; position: absolute; inset: .2rem -.1rem; z-index: -1; border-radius: 50%; background: radial-gradient(closest-side, var(--round), color-mix(in srgb, var(--round) 0%, transparent)); opacity: .62 }
 #subjects label { isolation: isolate }
-#wind, #source { isolation: isolate }
-#subjects span, #wind span, #source span { background: var(--word); background-clip: text; -webkit-background-clip: text; color: transparent }
+#wind, #source, #other { isolation: isolate }
+#subjects span, #wind span, #source span, #other span { background: var(--word); background-clip: text; -webkit-background-clip: text; color: transparent }
 #subjects :checked + span { font-weight: 700 }
 #subjects label::after { content: ""; position: absolute; left: .4rem; right: -.1rem; bottom: -.1rem; height: 15px; background: var(--ink); clip-path: inset(0 100% 0 0); transition: clip-path .45s;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 70 15' preserveAspectRatio='none'%3E%3Cpath d='M1 9C12 4 20 5 31 8S51 11 62 7' fill='none' stroke='%23000' stroke-width='2.400' stroke-linecap='round'/%3E%3Cpath d='M58 8.500C58 3 63 0 69 1c0 6-5 9-11 7.500zM30 8c1 4-2 6-6 6 0-4 2-6 6-6z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat }
@@ -68,6 +68,13 @@ body::after { content: ""; position: fixed; inset: auto 0 0; height: 17.5rem; po
 #source span { padding-bottom: .1rem; border-bottom: 1px solid color-mix(in srgb, var(--ink) 55%, transparent) }
 #source::before { opacity: .8 }
 #source:hover span { border-color: var(--ink) }
+
+/* The way to the other side, under what grows here. Its runner has one leaf, and then it goes down into the ground. */
+#other { position: fixed; left: calc(var(--side) - .5rem); top: calc(max(.7rem, env(safe-area-inset-top)) + 50px); height: 46px; padding: .6rem .5rem 0; font-size: 1.0625rem; color: var(--ink); text-decoration: none; border-radius: 1rem 0 1rem 0 }
+#other::before { opacity: .8 }
+#other::after { content: ""; position: absolute; left: .4rem; right: 0; bottom: -.3rem; height: 20px; background: var(--ink); opacity: .75;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 84 17' preserveAspectRatio='none'%3E%3Cpath d='M1 5C14 1 26 2 40 4S62 3 70 6 77 12 78 16M71 6.500C75 7 78 7 82 10M75 10C73 11 72 13 70 15' fill='none' stroke='%23000' stroke-width='1.600' stroke-linecap='round'/%3E%3Cpath d='M22 2.500c1 5-2 8-7 8 0-5 2-8 7-8z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat }
+#other:hover::after { opacity: 1 }
 
 /* The low ground: a runner that creeps along as the plant grows, and three leaves to touch it with. */
 #hint { position: fixed; inset: auto 1.1rem 11.7rem; text-align: center; text-wrap: balance; font-size: 1.125rem; text-shadow: 0 0 .5rem var(--deep), 0 0 .2rem var(--deep); pointer-events: none; transition: opacity .5s }
@@ -104,7 +111,7 @@ body::after { content: ""; position: fixed; inset: auto 0 0; height: 17.5rem; po
 
 :focus-visible { outline: 3px solid var(--sap); outline-offset: 2px }
 label:has(:focus-visible), #sap:has(:focus-visible) .flower { outline: 3px solid var(--sap); outline-offset: 2px }
-#subjects label:has(:focus-visible), #wind:has(:focus-visible), #source:focus-visible { outline-color: var(--ink) }
+#subjects label:has(:focus-visible), #wind:has(:focus-visible), #source:focus-visible, #other:focus-visible { outline-color: var(--ink) }
 #plant:focus-visible { outline: 3px solid var(--sap); outline-offset: -6px }
 
 /* Wide enough for one line of ground. */
@@ -115,6 +122,7 @@ label:has(:focus-visible), #sap:has(:focus-visible) .flower { outline: 3px solid
   #wind { right: 5rem; font-size: 1.3rem }
   #light { right: 1.6rem }
   #source { right: 14.4rem; top: calc(max(.7rem, env(safe-area-inset-top)) + 6px); height: 48px; font-size: 1.3rem }
+  #other { left: 1.6rem; top: calc(max(.7rem, env(safe-area-inset-top)) + 56px); height: 50px; font-size: 1.3rem }
   #hint { bottom: 7.3rem; font-size: 1.25rem }
   #life { inset: auto 24rem 1.3rem 0; padding-left: 1.7rem }
   #mediums { inset: auto 1.4rem .9rem auto }

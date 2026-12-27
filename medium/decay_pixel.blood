@@ -1,0 +1,95 @@
+// How pixel art rots: square by square and in few colors. A square that turns takes a color of the ramps below and never a mixture.
+namespace medium
+
+/// The ramps that only the dead and what comes after them use, from shade to light: straw and bone, wet and dark, pale new life, which is also what the drowned are,
+/// and coral with its pink. A way whose dyes look poor here may add one.
+fn grave_colors() -> str {
+    """
+    ,
+              vec3(0.243, 0.169, 0.196), vec3(0.416, 0.278, 0.212), vec3(0.596, 0.435, 0.247), vec3(0.773, 0.612, 0.318), vec3(0.878, 0.792, 0.573), vec3(0.949, 0.918, 0.804),
+              vec3(0.078, 0.071, 0.118), vec3(0.149, 0.125, 0.180), vec3(0.231, 0.208, 0.212), vec3(0.337, 0.325, 0.231), vec3(0.478, 0.475, 0.286), vec3(0.643, 0.659, 0.431),
+              vec3(0.267, 0.341, 0.388), vec3(0.424, 0.545, 0.541), vec3(0.612, 0.741, 0.655), vec3(0.835, 0.918, 0.808),
+              vec3(0.353, 0.125, 0.271), vec3(0.612, 0.196, 0.333), vec3(0.867, 0.341, 0.345), vec3(0.976, 0.573, 0.408), vec3(1.000, 0.847, 0.627),
+              vec3(0.710, 0.427, 0.647), vec3(0.906, 0.667, 0.784)
+    """
+}
+
+
+// Notes on its text, which travels to the card without them:
+// - `pixel_bare`: What is only a few squares wide keeps them all, or it would fall apart into specks.
+// - `pixel_clear`: What has gone clear keeps the squares of its edge, a leaf on one side only. The rest takes the color of whatever stands behind it, or one dark one.
+// - `glass_`: That dark one.
+// - `nearest_`: The color of the ramps from `from` on that comes closest to a dye in this light.
+// - `dying_`: Whether a square has turned. Each does at its own moment, by its place on the skin and not on the screen, so nothing flickers while a leaf hangs still.
+// - `pixel_wet`: What drowned. Its border is a row of light squares, and a bell keeps the ramp of the petals, lightest at its rim.
+// - `pixel_rot`: Which color a turned one takes. `t` is how much light it gets, 0 to 1. New life is pale, or as warm as the coral where its dye is.
+fn decay_pixel() -> shade.Piece {
+    shade.piece("decay_pixel", [decay(), palette()], shade.Glsl"""
+        bool pixel_bare(Place p) { return torn_(p) || !newborn(p) && p.wide > 2.5 * cell() && lace_(p); }
+
+        bool pixel_clear(Place p) {
+          if (p.kind == SAIL) return false;
+          float clear = clear_as(p), square = cell() * p.point;
+          if (clear < 0.2 + 0.6 * texture(t5_grain, p.skin * 1.1).r) return false;
+          if (lip_(p) > 0.3) return false;
+          if (axis_(p.kind)) return p.wide > 1.6 * cell() && dot(p.n, p.v) > 0.62;
+          return (p.kind == LEAF || petals(p.kind)) && (p.rim > 0.7 * square || p.kind == LEAF && p.at.x < 0.0);
+        }
+
+        int nearest_(vec3 c, int from, int to) {
+          int best = from;
+          float least = 9.0;
+          for (int i = from; i < to; ++i) { vec3 d = c - COLORS[i]; float e = dot(d, d); if (e < least) { least = e; best = i; } }
+          return best;
+        }
+
+        bool dying_(Place p) {
+          if (newborn(p) || p.kind == ARM || hollow_ || border(p) > 0.65 || crust(p) > 0.5 || glass(p) > 0.5) return true;
+          if (woody(p.kind)) return s_rot.x > 0.0 && texture(t5_grain, vec2(p.at.x * 2.0, p.at.y * 1.4)).r < min(s_rot.x * 2.0, 0.6);
+          if (p.kind == GROUND && !p.field) return s_rot.x > 0.0 && texture(t5_grain, s_at.xz * 1.4).b < min(s_rot.x, 0.35);
+          return s_rot.x > 0.10 * texture(t5_grain, p.skin * 2.0 + 0.3).r;
+        }
+
+        int pixel_wet(Place p, float t) {
+          if (p.kind == ARM) return GRAVE + 20;
+          if (p.kind == SPROUT || crust(p) > 0.5) {
+            if (!p.field) return nearest_(reef(reef_at(p)) * (0.70 + 0.45 * clamp(t, 0.0, 1.0)), GRAVE + 14, GRAVE + 23);
+            float own = reef_at(p);
+            return GRAVE + (own < 0.30 ? 19 : own < 0.52 ? 22 : own < 0.72 ? 20 : own < 0.86 ? 18 : 22);
+          }
+          if (p.kind == GROUND && p.field) return distance(eye.xyz, s_at) < 9.0 ? LEAFY + (p.land.y > 0.52 ? 2 : 1) : p.land.x > 0.5 ? GRAVE + 13 : GRAVE + 12;
+          if (glass(p) > 0.0) {
+            if (p.kind == THREAD || p.kind == HEART) return PETALS + 3;
+            float edge = 1.0 - abs(dot(p.n, p.v));
+            return PETALS + (p.at.y > 0.80 ? 4 : edge > 0.72 ? 4 : t > 0.55 ? 3 : 2);
+          }
+          vec3 turned = turned_(p);
+          return GRAVE + 12 + clamp(int(t * 3.4 + 0.9 - turned.y * 0.8), 0, 3);
+        }
+
+        vec3 glass_() { return COLORS[nearest_(dye(2) * 0.42, GRAVE, GRAVE + 12)]; }
+
+        int pixel_rot(Place p, float t) {
+          float light = 0.62 + 0.62 * clamp(t, 0.0, 1.0);
+          if (hollow_) return GRAVE + 6;
+          if (newborn(p) && p.kind == BLADE) return nearest_(dye(0) * (0.6 + 0.4 * p.at.y), GRAVE, GRAVE + 6);
+          if (lip_(p) > 0.3) return GRAVE + 4;
+          if (border(p) > 0.65) return nearest_(edge_(), 0, GRAVE + 16);
+          if (soaked()) return pixel_wet(p, t);
+          if (p.kind == FUR) return GRAVE + (t > 0.6 ? 1 : 0);
+          if (newborn(p) && p.kind == LEAF) return eye_ring(p) < 0.10 && p.wide > 4.0 * cell() ? GRAVE + 12 : GRAVE + (p.grown > 0.95 ? (t > 0.30 ? 15 : 14) : 13);
+          if (p.kind == SAIL) {
+            // One side of a sail is in its own shade, a fold runs down each half where there is room for it, and the inside is darker.
+            float fold = abs(abs(p.at.x) - 0.5) * s_skin.w;
+            light = p.at.x * dot(cross(s_normal, s_along), sun.xyz) > 0.0 ? 1.06 : 0.80;
+            if (dot(s_normal, p.v) < 0.0 || fold < 0.55 * cell() * p.point && s_skin.w > 5.0 * cell() * p.point) light -= 0.20;
+            if (p.at.y < 0.16) light -= 0.14;
+          }
+          if (newborn(p) || crust(p) > 0.5) return nearest_(dye(3) * light, GRAVE + 12, dye(3).r > 2.0 * dye(3).b ? GRAVE + 21 : GRAVE + 16);
+          if (clear_as(p) > 0.5) return nearest_(dye(2) * (0.72 + 0.40 * clamp(t, 0.0, 1.0)), GRAVE, GRAVE + 6);
+          vec3 turned = turned_(p);
+          vec3 c = turned.z > 0.5 ? dye(2) : turned.y > 0.35 + 0.3 * texture(t5_grain, p.skin * 1.3).b ? dye(1) * 1.1 : dye(0);
+          return nearest_(c * light * mix(1.0, 0.8, s_rot.y), GRAVE, GRAVE + (s_rot.y > 0.3 ? 12 : 6));
+        }
+        """)
+}

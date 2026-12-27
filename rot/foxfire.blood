@@ -1,0 +1,97 @@
+// Foxfire. Something in the soil has found the plant. From the root up it goes dark and soft and hangs or falls, pale threads creep over what is left, and in the dark
+// little mushrooms light up out of all that fell. In a field they stand in a ring.
+namespace rot
+
+pub fn foxfire(p: growth.Plant, why: Cause) -> Rot {
+    let r = Rot.of(p)
+    let c = growth.Chance.of(why.seed ^ 6029)
+    r.dyes = [[0.60, 0.55, 0.30], [0.27, 0.22, 0.20], [0.46, 0.41, 0.36], [0.78, 1.0, 0.78]]
+    r.edge = [0.50, 0.95, 0.70, 0.8]
+
+    // A stump goes soft and sags, and the threads come out of its bark. The soil only darkens.
+    r.cave(p, 0.40, 0.34, 0.30, c.between(0.0, 50.0))
+    for i in 0..r.caves.len() {
+        let h = growth.three(p.hull.places[i])
+        let rough = growth.noise(growth.scale(h, 6.0))
+        r.caves[i].decay = Decay { taken: 0.04 + 0.25 * std.num.max(h[1], 0.0) + 0.10 * rough, wet: 0.4, eaten: 0.0, held: 0.50 + 0.75 * rough }
+    }
+
+    // Stems give way from the root up and come down. Only what winds round the dead pole stays on it, with the seedling it grew from, or it would lie far over the page, and the
+    // threads climb both.
+    let turn = upward(p, why)
+    for k in 0..p.samples.len() {
+        let taken = 0.04 + 0.28 * turn[k]
+        r.limbs[k].decay = Decay { taken, wet: 0.4, eaten: 0.0, held: 0.52 + 0.75 * growth.noise(growth.scale(p.samples[k].at, 5.0)) }
+        r.limbs[k].left = 0.7
+    }
+    for i in 0..p.axes.len() {
+        let a = p.axes[i]
+        if a.kind == growth.WOOD { continue }
+        // A stem has to be clear of the rim it stands on before it breaks.
+        r.slump(p, i.to_u32(), Slump { keeps: if a.parent == growth.NONE || a.end() - a.base > 1.1 { 1.0 } else { c.between(0.4, 0.6) }, limp: c.between(4.0, 9.0), yields: 0.36 + 0.16 * turn[a.first.to_u64()] + 0.06 * c.part(), takes: 0.24 })
+    }
+
+    // What hangs lets go once its stem is soft, a few at a time.
+    let line = queue(p, turn, why.grown)
+    for i in 0..p.organs.len() {
+        let o = p.organs[i]
+        let own = luck(o, why.seed)
+        let taken = 0.05 + 0.28 * between(p, turn, o.axis, o.sap)
+        r.falls[i].decay = Decay { taken, wet: 0.4, eaten: own.between(0.4, 1.1), held: NEVER }
+        r.falls[i].runs = -0.06
+        r.falls[i].curls = own.between(0.1, 0.4)
+        if r.organ_seats[i] != growth.NONE && o.kind != growth.CAP { continue }
+        r.falls[i].wilts = own.between(0.6, 1.0)
+        // The soft goes first.
+        let goes = if woody(o.kind) < 0.3 { 0.18 + 0.22 * flushes(line[i], 6.0) } else { 0.22 + 0.27 * flushes(line[i], 6.0) }
+        r.drop(p, i, std.num.max(goes, taken + 0.08) + 0.02 * own.part(), 0.14)
+    }
+
+    // A field goes dark in a circle from one place.
+    let middle = [0.0f32, 0.0, 0.0]
+    if why.from is .Some(from) { middle = [from.at[0], 0.0, from.at[2]] }
+    r.blight = Blight { spread: 0.45, ragged: 0.08, wet: 0.4, eaten: 0.8, yields: 0.10, takes: 0.20, ..r.blight }
+    r.blight.starts[0] = [middle[0], middle[2], 0.04]
+
+    // Troops of mushrooms, each on something that lies there by now.
+    if p.axes.len() == 0 {
+        // The camera stands close to a young field, and the ring is as small there.
+        let size = growth.mix(0.24, 1.0, std.f32.smoothstep(0.1, 0.85, why.grown))
+        let wide = std.num.min(why.reach * 0.8 + 0.3, 1.3 * size)
+        for i in 0..34 {
+            let at = growth.along(middle, growth.ahead((i.to_f32() + 0.7 * c.part()) / 34.0 * std.f32.TAU), wide * c.between(0.90, 1.08))
+            r.troop(at, [0.0, 1.0, 0.0], c.between(0.15, 0.27) * size, 0.46 + 0.28 * c.part(), mut c)
+        }
+        return r
+    }
+    for _ in 0..16 { r.troop(r.remains(p, why, mut c, 0.6), [0.0, 1.0, 0.0], c.between(0.10, 0.24), 0.46 + 0.28 * c.part(), mut c) }
+    for _ in 0..16 {
+        // On dead wood they stand out like shelves: on the pole, or on what is left of the stump.
+        let s = p.at(0, c.between(0.1, 1.7))
+        let out = growth.unit(growth.along(growth.ahead(c.between(0.0, std.f32.TAU)), [0.0, 1.0, 0.0], 0.5))
+        let at = growth.along(s.at, out, s.radius * 0.8)
+        if r.hollow {
+            let k = (c.part() * r.caves.len().to_f32()).to_u64()
+            at = r.caves[k].to
+            if p.hull.skins[k][3] != 0.0 || at[1] < 0.05 { continue }
+            out = growth.unit([at[0], 0.35, at[2]])
+        }
+        r.troop(at, out, c.between(0.07, 0.13), 0.52 + 0.12 * at[1] + 0.12 * c.part(), mut c)
+    }
+    r
+}
+
+/// A few mushrooms out of one place, the tallest first, each leaning away from the others and up to the sky.
+fn Rot.troop(mut r: Rot, at: [f32; 3], out: [f32; 3], size: f32, birth: f32, mut c: growth.Chance) {
+    // On something thin they stand close, or the outer ones would stand on nothing.
+    let wide: f32 = if r.limbs.len() > 0 { 0.045 } else { 9.0 }
+    for i in 0..3 + (c.part() * 3.0).to_u32() {
+        let own = size * c.between(0.7, 1.2) * (1.0 - 0.13 * i.to_f32())
+        let aside = growth.ahead(c.between(0.0, std.f32.TAU))
+        let foot = growth.along(at, aside, std.num.min(own * 0.35, wide) * i.to_f32().min(1.0))
+        let way = growth.unit(growth.along(out, aside, 0.35))
+        let axis = r.sprout(foot, way, own * 0.7, [own * 0.075, own * 0.06, own * 0.055], birth + 0.015 * i.to_f32(), 0.08)
+        let toward = growth.unit(growth.along(way, [0.0, 1.0, 0.0], 0.8))
+        r.after.hang(growth.Organ { kind: growth.CAP, axis, sap: r.after.axes[axis.to_u64()].end(), birth: birth + 0.04, span: 0.15, size: own, toward, face: growth.square(toward), off: [0.0, 0.0, 0.0], seed: c.part(), form: 0.0, open: 1.0 })
+    }
+}

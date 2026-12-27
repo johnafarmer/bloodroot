@@ -1,0 +1,143 @@
+// An organ that turns into another one: petals that close into a bell, threads that grow into its arms, a cap that swims. `rot.Turn` says when and into what, `rot.pose` where it
+// is, and this forms it. Everything goes over from the shape it had, so the dead thing is still there in the new one.
+namespace body
+
+// What its parts do, since text inside would travel to the card:
+// `bell_` and `arm_` are how far this organ has become part of a bell or an arm, and `beat_` how far its bell is drawn together now.
+// `beats` is one stroke of a bell: quick to close and slow to open. Pixel art has four drawings of it.
+// `dome` is where the skin of a bell runs, so far from its crown: first out and over, then down and a little out again. Ahead is down. `hooped` is a sheet along it, and one edge of each
+// petal lies over the next, so that no two lie in the same place.
+// `arm_at` waves an arm more and more toward its end. No arm is ever thinner than a point, or it would glitter as it waves: `least_` is half of that. `capped` lets the rim of a mushroom hang and beat, and its foot trail in frills.
+// `turns` sets all of these. An arm slides out from the heart of the flower to the rim of the bell. The whole bell goes with the current once it is loose, and gives way to a
+// finger. An arm that never was anything else belongs to a mouth, which opens and closes in its own time and shuts when a finger comes near.
+fn news() -> str {
+    shade.Glsl"""
+        const int ARM = ${rot.ARM.to_i32()};
+        float bell_ = 0.0, arm_ = 0.0, beat_ = 0.0, wave_ = 0.0, thick_ = 0.02, least_ = 0.0, clock_ = 0.0;
+
+        float beats(float own) {
+          float t = fract(clock_ * 0.30 + own * 7.31), b = smoothstep(0.0, 0.24, t) * (1.0 - smoothstep(0.24, 0.95, t));
+          return b * min(stir_(), 1.0);
+        }
+        vec2 dome(float v) {
+          float from = 1.74, by = -1.32 - 0.42 * beat_, hoop = 0.78, b = by / hoop, y = min(v, hoop), a = from + b * y;
+          vec2 q = vec2(sin(a) - sin(from), cos(from) - cos(a)) / b;
+          float down = v - y, out_ = a + 0.30 * (1.0 - beat_) * down / (1.0 - hoop);
+          return q + down * vec2(cos(out_), sin(out_));
+        }
+        vec3 hooped(vec2 p, float lift) {
+          vec3 was;
+          { float slant = bend.x + bend.y * p.y; vec2 q = arc(p.y) + vec2(-sin(slant), cos(slant)) * lift; was = toward * q.x + face * q.y + over * p.x; }
+          vec2 q = dome(p.y), e = normalize(dome(p.y + 0.02) - dome(p.y - 0.02)), n = vec2(-e.y, e.x);
+          q += n * (lift + 0.026 * form + 0.10 * p.x * smoothstep(0.0, 0.3, p.y) + p.y * p.y * (0.045 * sin(p.x * 26.0 + seed * 40.0) + 0.030 * sin(p.x * 47.0 + p.y * 9.0 + seed * 90.0)));
+          return mix(was, toward * q.x + face * q.y + over * p.x, bell_);
+        }
+        vec3 arm_at(float turn, float v) {
+          vec3 at = size * tube(turn, v, 0.0) + (toward * -sin(bend.x + bend.y * v) * sin(turn) + face * cos(bend.x + bend.y * v) * sin(turn) + over * cos(turn)) * max(thick_ * (1.0 - 0.75 * v), least_);
+          float t = clock_ * 1.5;
+          return at + (face * sin(v * 5.5 - t + seed * 6.3) + over * cos(v * 4.6 - t * 0.8 + seed * 40.0)) * size * wave_ * v;
+        }
+        vec2 arm_uv;
+        vec3 armed(vec3 was) { return arm_ > 0.0 ? mix(was, arm_at(arm_uv.x, arm_uv.y), arm_) : was; }
+        void capped(float v, float a, inout float r, inout float high) {
+          float rim = smoothstep(0.42, 0.60, v) * (1.0 - smoothstep(0.60, 1.0, v)), foot = 1.0 - smoothstep(0.30, 0.45, v);
+          r = mix(r, r * (1.0 - 0.16 * beat_ * step(0.45, v)) + foot * 0.05 * (0.5 + 0.5 * sin(v * 40.0 - clock_ * 1.2 * min(stir_(), 1.0))) - foot * 0.045 * (1.0 - v / 0.45), bell_);
+          high += bell_ * (0.12 * sin(max(a, 0.0)) - 0.20 * rim - 0.06 * beat_ * rim);
+        }
+        void turns(Spot s, vec3 passed, float full, float life, inout vec3 foot) {
+          int m = medium_of(passed);
+          clock_ = ticks(m);
+          float stir = min(stir_(), 1.0);
+          least_ = 0.6 * distance(s.at, eye.xyz) * eye.w * 2.0 / screen_.y;
+          if (o_turn.y <= 0.0) {
+            float who = o_place.x * 2.4, near_ = pressed(s.at, 0.10).y, shut = 0.5 + 0.5 * sin(clock_ * 0.9 * stir + who);
+            shut = clamp(max(shut * shut, near_ * 1.6), 0.0, 1.0);
+            arm_ = 1.0; thick_ = full * 0.13; wave_ = 0.0;
+            bend = vec2(mix(0.15, 0.95, open_ * (1.0 - 0.75 * shut)), mix(-0.3, 0.9, open_ * (1.0 - shut)));
+            return;
+          }
+          float k = o_turn.y, hood = o_turn.z, fine = fract(o_turn.x) / 0.9, young = mix(0.05, 1.0, smoothstep(0.0, 0.8, life));
+          beat_ = beats(o_turn.w) * smoothstep(0.5, 1.0, k);
+          if (m == PIXEL) beat_ = floor(beat_ * 3.0 + 0.5) / 3.0;
+          vec3 finger = pressed(s.at, 0.22), drift = (current(s.at, passed) * 0.16 + vec3(0.0, 0.030 * beat_, 0.0)) * o_loose.w + vec3(finger.x, 0.3 * finger.y, finger.z) * 0.12;
+          foot += squared(s.at, drift, passed) * k;
+          if (int(o_turn.x) == ARM) {
+            arm_ = k;
+            // A rougher hand draws fewer of them.
+            float few = m == LIVING ? 1.0 : m == STORYBOOK ? 0.5 : 0.0;
+            size *= fine > few + 0.001 ? max(1.0 - 1.6 * k, 0.0) : 1.0;
+            thick_ = min(0.0032 + 0.016 * full * (hood > 0.0 ? 0.35 : 1.0), m == PIXEL ? 0.004 : 1.0); wave_ = (hood > 0.0 ? 0.055 : 0.075) * k * stir;
+            vec2 rim = dome(0.97 * smoothstep(0.0, 1.0, k)) * hood * young;
+            foot = mix(foot, foot + toward * rim.x + face * rim.y, hood > 0.0 ? k : 0.0);
+            bend = mix(bend, vec2(hood > 0.0 ? 0.20 - 0.25 * beat_ : 0.06, hood > 0.0 ? -0.12 : 0.05), k);
+            return;
+          }
+          bell_ = k;
+          if (kind == CAP) return;
+          open_ = mix(open_, 1.0, k); roll = mix(roll, 1.5, k); twist *= 1.0 - k;
+        }
+        """
+}
+
+// What its parts do, since text inside would travel to the card:
+// `rises` is whether a flower of the field is one of the few that become a bell where a current runs, and `went` how far it has turned and how far it has risen by now.
+// `mouth` lets the others close where they stand, and open and close as mouths once the last quarter of the death has come. They shut under a finger.
+// Right before the eye there is no bell. `swims` puts a petal into its bell: eight make the skin, and the last five trail from its rim as arms. The heart of the flower is lost inside.
+/// Flowers of a field in a current.
+fn swimming() -> shade.Piece {
+    shade.piece("swimming", [frame(), forces(), ground(), blade(), rotting()], shade.Glsl"""
+        bool rises(vec2 foot, float own) { return blight[0].z > 0.5 && time.z > 0.0 && dot(foot, foot) < 7.0 && fract(own * 57.31 + foot.x * 3.7) < 0.24; }
+
+        vec2 went(Blade b) {
+          float since = time.z - dies(b.foot.xz) - 0.10 - 0.10 * fract(b.own * 91.7);
+          return vec2(smoothstep(0.0, 0.20, since), smoothstep(0.12, 0.55, since)) * step(0.0, time.z);
+        }
+
+        float mouth(Blade b, float open, vec3 passed) {
+          if (blight[0].z <= 0.5 || time.z <= 0.0 || rises(b.foot.xz, b.own)) return open;
+          float has = smoothstep(0.0, 0.12, time.z - dies(b.foot.xz) - 0.10), wakes = smoothstep(0.70, 0.84, time.z - 0.10 * fract(b.own * 23.7)), t = ticks(medium_of(passed)), shut = 0.5 + 0.5 * sin(t * 0.9 * min(stir_(), 1.0) + b.own * 60.0);
+          shut = clamp(max(shut * shut, 1.5 * pressed(vec3(b.foot.x, touch.y, b.foot.z), 0.2).y), 0.0, 1.0);
+          return mix(open, open * mix(0.12, mix(0.95, 0.15, shut), wakes), has);
+        }
+
+        bool swims(Blade b, uint k, float u, int n_, vec3 at, vec3 passed, float grown) {
+          if (!rises(b.foot.xz, b.own)) return false;
+          vec2 w = went(b);
+          if (w.x <= 0.0) return false;
+          int m = medium_of(passed);
+          float t = ticks(m), own = fract(b.own * 91.7), high = 0.25 + 0.95 * fract(b.own * 37.3), s = fract(t * 0.30 + own * 7.31), stir = min(stir_(), 1.0);
+          float beat = smoothstep(0.0, 0.24, s) * (1.0 - smoothstep(0.24, 0.95, s)) * stir * w.x;
+          if (m == PIXEL) beat = floor(beat * 3.0 + 0.5) / 3.0;
+          vec3 finger = pressed(at + vec3(0.0, high * w.y, 0.0), 0.25), go = (current(at, passed) * 0.18 + vec3(0.0, 0.035 * beat, 0.0)) * w.y + vec3(finger.x, 0.3 * finger.y, finger.z) * 0.2;
+          vec3 middle = at + vec3(0.25 * (own - 0.5), high, 0.25 * (fract(b.own * 17.9) - 0.5)) * w.y;
+          // They draw together over the first plant.
+          middle.xz *= mix(1.0, 1.0 / (1.0 + 0.50 * length(b.foot.xz)), w.x);
+          middle += squared(middle, go, passed);
+          float size = smoothstep(2.4, 3.6, distance(at.xz, eye.xz)) * mix(0.035, 0.12 + 0.09 * own, smoothstep(0.0, 1.0, 0.5 * w.x + 0.5 * w.y)) * grown, v = row_(n_, rows_(1.6 * size * points_(distance(middle, eye.xyz)))).x, from = 1.74, by = -1.32 - 0.42 * beat, h = 0.78, c = by / h;
+          bool arm = k >= 8u;
+          float x = arm ? 1.0 : v, y = min(x, h), a = from + c * y, down = x - y, out_ = a + 0.30 * (1.0 - beat) * down / (1.0 - h);
+          // Ahead is down, and then out from the middle.
+          vec2 q = vec2(sin(a) - sin(from), cos(from) - cos(a)) / c + down * vec2(cos(out_), sin(out_)), to = down > 0.0 ? vec2(cos(out_), sin(out_)) : vec2(cos(a), sin(a));
+          float turn = (arm ? float(k - 8u) / 5.0 : float(k) / 8.0) * 6.2831853 + own * 6.0;
+          vec3 ring = vec3(cos(turn), 0.0, sin(turn)), over = vec3(-ring.z, 0.0, ring.x), down_ = vec3(0.0, -1.0, 0.0);
+          vec3 p = (down_ * q.x + ring * q.y) * size;
+          vec3 n = normalize(ring * to.x - down_ * to.y), along = down_ * to.x + ring * to.y;
+          if (arm) {
+            float long_ = size * (1.7 + 1.6 * fract(own * 13.0 + float(k) * 0.61)) * w.x, thin = max(0.012 * size, 0.6 * distance(middle, eye.xyz) * eye.w / screen_.y);
+            p += down_ * v * long_ + (ring * sin(v * 5.0 - t * 1.4 + float(k)) + over * cos(v * 4.0 - t * 1.1 + float(k) * 2.0)) * long_ * 0.07 * v * stir + over * u * thin * (1.0 - 0.6 * v);
+            along = down_; n = ring;
+          } else {
+            float wide = size * 0.44 * smoothstep(-0.10, 0.45, v) * sqrt(max(1.0 - pow(max(v - 0.55, 0.0) / 0.45, 3.0), 0.0));
+            p += over * u * wide + n * u * size * 0.022 - ring * u * u * wide * 0.34 + n * v * v * size * 0.06 * sin(u * 5.0 + float(k) * 2.4);
+            n = normalize(n + over * u * 0.7);
+          }
+          s_at = mix(s_at, middle + p, w.x);
+          s_normal = normalize(mix(s_normal, n, w.x)); s_along = normalize(mix(s_along, along, w.x));
+          s_skin = vec4(v * size, u, v, arm ? 0.02 * size : 0.30 * size);
+          s_life.zw = vec2(1.0);
+          s_who = vec2(arm && w.x > 0.5 ? 15.0 : 9.0, b.own);
+          s_rot = vec4(time.z - dies(b.foot.xz), 1.0, 0.0, w.x);
+          return true;
+        }
+        """)
+}

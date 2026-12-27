@@ -1,0 +1,107 @@
+// How rot gets about: in which order it comes to the places of a plant, and what lets go before what.
+namespace rot
+
+/// For every sample when its turn comes, from 0 for the first to 1 for the last. Rot runs inward from every living tip. Where somebody touched the plant it starts there
+/// instead and runs along the sap, and of two places as far away the one nearer to a tip comes first. What was not born has no turn, nor has the wood that was dead before the story.
+pub fn inward(p: growth.Plant, why: Cause) -> Vec<f32> {
+    let far = tips(p, why.grown)
+    let most: f32 = 0.0001
+    for v in far { most = std.num.max(most, v) }
+    let out = [std.f32.sqrt(v / most) for v in far]
+    let .Some(from) = why.from else { return out }
+    let ways = along_sap(p, from)
+    let last: f32 = 0.0001
+    for i in 0..out.len() {
+        // The touched place goes first of all, and a tip far away from it waits.
+        out[i] = (0.65 + 0.35 * out[i]) * ways[i]
+        last = std.num.max(last, out[i])
+    }
+    [v / last for v in out]
+}
+
+/// For every sample when its turn comes, from 0 to 1, where rot runs along the sap: from the root up, or both ways from where somebody touched the plant.
+pub fn upward(p: growth.Plant, why: Cause) -> Vec<f32> {
+    let ways = along_sap(p, why.from ?? Place { at: [0.0, 0.0, 0.0], axis: 0, sap: 0.0 })
+    let reach: f32 = 0.0001
+    for i in 0..ways.len() { if p.samples[i].birth <= why.grown { reach = std.num.max(reach, ways[i]) } }
+    [std.num.min(v / reach, 1.0) for v in ways]
+}
+
+/// How far every sample is from one place along the sap line.
+pub fn along_sap(p: growth.Plant, from: Place) -> Vec<f32> {
+    let ways = p.ways(from.axis, from.sap)
+    let out: Vec<f32> = []
+    for i in 0..p.axes.len() { for k in 0..p.axes[i].count { out.push(ways[i].to(p.axes[i].base + p.axes[i].step * k.to_f32())) } }
+    out
+}
+
+/// How far it is from every sample to the farthest living tip that hangs on it.
+pub fn tips(p: growth.Plant, grown: f32) -> Vec<f32> {
+    let far: Vec<f32> = [0.0 for _ in p.samples]
+    // Children come after their parents, so backwards every shoot is done before the stem it leaves.
+    for n in 0..p.axes.len() {
+        let a = p.axes[p.axes.len() - 1 - n]
+        for m in 1..a.count {
+            let k = (a.first + a.count - 1 - m).to_u64()
+            if p.samples[k + 1].birth <= grown { far[k] = std.num.max(far[k], far[k + 1] + a.step) }
+        }
+        if a.parent == growth.NONE || a.kind == growth.WOOD || p.samples[a.first.to_u64()].birth > grown { continue }
+        let b = p.axes[a.parent.to_u64()]
+        let at = std.f32.clamp((a.joint - b.base) / b.step, 0.0, (b.count - 1).to_f32())
+        let k = (b.first + at.to_u32()).to_u64()
+        far[k] = std.num.max(far[k], far[a.first.to_u64()] + std.num.max(a.joint - b.base - b.step * std.f32.floor(at), 0.0))
+    }
+    far
+}
+
+/// The number that `all` holds for the samples, at a sap distance of an axis.
+pub fn between(p: growth.Plant, all: [f32], axis: u32, sap: f32) -> f32 {
+    let a = p.axes[axis.to_u64()]
+    let place = std.f32.clamp((sap - a.base) / a.step, 0.0, (a.count - 1).to_f32())
+    let i = std.num.min(place.to_u32(), a.count - 2)
+    growth.mix(all[(a.first + i).to_u64()], all[(a.first + i + 1).to_u64()], place - i.to_f32())
+}
+
+/// How woody an organ is, 0 to 1. The soft goes before the woody.
+pub fn woody(kind: u32) -> f32 {
+    match kind {
+        growth.PETAL | growth.STAR | growth.THREAD => 0.0,
+        growth.HEART | growth.CAP => 0.2,
+        growth.LEAF | growth.LEAFLET | growth.STALK => 0.4,
+        growth.BUD => 0.6,
+        _ => 0.8,
+    }
+}
+
+/// And how woody a stem is, by its thickness.
+pub fn woody_stem(radius: f32) -> f32 { std.f32.smoothstep(0.003, 0.022, radius) }
+
+/// Chance that belongs to one organ. A leaf and its stalk get the same.
+pub fn luck(o: growth.Organ, seed: u32) -> growth.Chance { growth.Chance.of(seed ^ o.sap.to_bits() ^ o.seed.to_bits() ^ o.axis) }
+
+/// For every organ its place in the line of those that let go, from 0 for the first to 1 for the last: the petals of a flower together, and a leaf with its stalk, and what hangs
+/// where rot came first goes first. Petals, leaves and buds have a line each, and what was not born stands in none.
+pub fn queue(p: growth.Plant, turn: [f32], grown: f32) -> Vec<f32> {
+    let line = [(woody(p.organs[i].kind), between(p, turn, p.organs[i].axis, p.organs[i].sap), i) for i in 0..p.organs.len() if p.organs[i].birth <= grown]
+    line.sort_by() { a, b => if a.0 < b.0 || a.0 == b.0 && a.1 < b.1 { .Less } else if a.0 == b.0 && a.1 == b.1 { .Equal } else { .Greater } }
+    let out: Vec<f32> = [0.0 for _ in p.organs]
+    let first: u64 = 0
+    while first < line.len() {
+        let place: f32 = 0.0
+        let end = first
+        while end < line.len() && line[end].0 == line[first].0 {
+            if end > first && line[end].1 != line[end - 1].1 { place += 1.0 }
+            out[line[end].2] = place
+            end += 1
+        }
+        for k in first..end { out[line[k].2] /= std.num.max(place, 1.0) }
+        first = end
+    }
+    out
+}
+
+/// Gathers moments from 0 to 1 into so many flushes with a rest after each, as growth has them.
+pub fn flushes(moment: f32, many: f32) -> f32 {
+    let flush = std.f32.floor(std.num.min(moment * many, many - 0.001))
+    (flush + 0.45 * (moment * many - flush)) / many
+}

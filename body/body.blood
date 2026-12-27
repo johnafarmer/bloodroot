@@ -26,6 +26,8 @@ const AXES: u32 = 2
 const WAYS: u32 = 3
 const PLACES: u32 = 4
 const BLADES: u32 = 5
+const LIMBS: u32 = 6
+const CAVES: u32 = 7
 const STEMS: u32 = 1
 const SHEETS: u32 = 2
 const NOTHING: u32 = 3
@@ -56,6 +58,9 @@ pub struct Body {
     high: f32
     grown: f32
     meadow: Meadow
+    after: After
+    /// The organs that a death moves one by one, as they are before it begins, in the words that the card gets.
+    rest: Vec<u32>
 }
 
 fn f(v: f32) -> u32 { v.to_bits() }
@@ -77,13 +82,19 @@ fn net(across: u32, long: u32, first: u32, mut faces: Vec<u32>) {
     }
 }
 
-pub fn Body.make(subject: u32, p: growth.Plant) -> Body needs { stage.Card } {
+fn spine_words(p: growth.Plant) -> Vec<u32> {
     let spine: Vec<u32> = []
     for i in 0..p.samples.len() {
         let s = p.samples[i]
         for v in [s.at[0], s.at[1], s.at[2], s.birth, s.side[0], s.side[1], s.side[2], s.radius, s.flex, s.swell, s.open, s.lean] { spine.push(f(v)) }
     }
-    picture(SPINE, ROW, std.num.max((p.samples.len().to_u32() * 3 + ROW - 1) / ROW, 1), mut spine)
+    spine
+}
+
+/// Puts the axes and organs of a plant on the card, everything `shift` above its own number. Answers how many corners its stems take, and how many organs lie on each mesh.
+fn lay_plant(p: growth.Plant, shift: u32) -> (u32, [u32; 3]) needs { stage.Card } {
+    let spine = spine_words(p)
+    picture(SPINE + shift, ROW, std.num.max((p.samples.len().to_u32() * 3 + ROW - 1) / ROW, 1), mut spine)
     let many = std.num.max(p.axes.len().to_u32(), 1)
     let axes: Vec<u32> = []
     for i in 0..p.axes.len() {
@@ -91,7 +102,7 @@ pub fn Body.make(subject: u32, p: growth.Plant) -> Body needs { stage.Card } {
         for v in [a.first.to_f32(), a.count.to_f32(), a.base, a.step] { axes.push(f(v)) }
     }
     for i in 0..p.axes.len() { for v in [p.axes[i].kind.to_f32(), p.axes[i].search, p.axes[i].coil, p.axes[i].curl] { axes.push(f(v)) } }
-    picture(AXES, many, 2, mut axes)
+    picture(AXES + shift, many, 2, mut axes)
     let corners: Vec<u32> = []
     let faces: Vec<u32> = []
     for i in 0..p.axes.len() {
@@ -102,33 +113,46 @@ pub fn Body.make(subject: u32, p: growth.Plant) -> Body needs { stage.Card } {
         }
         net(AROUND, a.count - 1, from, mut faces)
     }
-    let organs: Vec<u32> = []
-    for i in 0..p.organs.len() {
-        let o = p.organs[i]
-        for v in [
-            o.axis.to_f32(), o.sap, o.birth, o.span, o.toward[0], o.toward[1], o.toward[2], o.size, o.face[0], o.face[1], o.face[2], o.kind.to_f32(), o.off[0], o.off[1], o.off[2],
-            o.seed, o.form, o.open, 0.0, 0.0,
-        ] { organs.push(f(v)) }
+    let organs: Vec<u32> = if rot.ON { living_organs(p) } else { [] }
+    if !rot.ON {
+        for i in 0..p.organs.len() {
+            let o = p.organs[i]
+            for v in [
+                o.axis.to_f32(), o.sap, o.birth, o.span, o.toward[0], o.toward[1], o.toward[2], o.size, o.face[0], o.face[1], o.face[2], o.kind.to_f32(), o.off[0], o.off[1], o.off[2],
+                o.seed, o.form, o.open, 0.0, 0.0,
+            ] { organs.push(f(v)) }
+        }
     }
     if corners.len() > 0 {
-        stage.Card.words(CORNERS, stage.VERTICES, corners)
-        stage.Card.words(FACES, stage.FACES, faces)
+        stage.Card.words(CORNERS + shift, stage.VERTICES, corners)
+        stage.Card.words(FACES + shift, stage.FACES, faces)
         let l = stage.Layout.new()
-        l.corner(0, CORNERS, 3, stage.F32, 12, 0)
-        l.make(STEMS, FACES)
+        l.corner(0, CORNERS + shift, 3, stage.F32, 12, 0)
+        l.make(STEMS + shift, FACES + shift)
     }
     if organs.len() > 0 {
-        stage.Card.words(ORGANS, stage.VERTICES, organs)
+        stage.Card.words(ORGANS + shift, stage.VERTICES, organs)
+        // Where rot is known, three more fours say what it does to each.
+        let fours: u32 = if rot.ON { 8 } else { 5 }
         for m in [[SHEET, SHEETS, ACROSS, LONG], [THREAD, THREADS, FINE_ACROSS, FINE_LONG]] {
             let cells: Vec<u32> = []
             net(m[2], m[3], 0, mut cells)
             stage.Card.words(m[0], stage.FACES, cells)
             let l = stage.Layout.new()
-            for k: u32 in 0..5 { l.each(k, ORGANS, 4, stage.F32, 80, k * 16) }
-            l.make(m[1], m[0])
-            l.make(TUFTS, 0)
+            for k: u32 in 0..fours { l.each(k, ORGANS + shift, 4, stage.F32, fours * 16, k * 16) }
+            l.make(m[1] + shift, m[0])
+            l.make(TUFTS + shift, 0)
         }
     }
+    let still: Vec<u32> = []
+    picture(WAYS + shift, many, CHANGES, mut still)
+    let many_: [u32; 3] = [0, 0, 0]
+    for o in p.organs { many_[o.mesh().to_u64()] += 1 }
+    (faces.len().to_u32(), many_)
+}
+
+pub fn Body.make(subject: u32, p: growth.Plant) -> Body needs { stage.Card } {
+    let (faces, organs) = lay_plant(p, 0)
     let hull = p.hull.across * p.hull.long * 6
     if hull > 0 {
         let cells: Vec<u32> = []
@@ -143,23 +167,31 @@ pub fn Body.make(subject: u32, p: growth.Plant) -> Body needs { stage.Card } {
         }
         picture(PLACES, p.hull.across + 1, p.hull.long * 2 + 2, mut words)
     }
-    let many_: [u32; 3] = [0, 0, 0]
-    for o in p.organs { many_[o.mesh().to_u64()] += 1 }
     stage.Layout.new().make(NOTHING, 0)
     stage.Card.room(FRAME, stage.BLOCK, places().words * 4)
-    let still: Vec<u32> = []
-    picture(WAYS, many, CHANGES, mut still)
+    if rot.ON {
+        stage.Card.room(FRAME + AFTER, stage.BLOCK, places().words * 4)
+        for id in [LIMBS, CAVES] {
+            let none: Vec<u32> = []
+            picture(id, 1, 1, mut none)
+        }
+    }
     let blank: [f32; 16] = [0.0; 16]
-    Body { subject, faces: faces.len().to_u32(), organs: many_, hull, lenses: [blank, blank], eye: [0.0, 0.0, 0.0], fine: [1.0, 1.0], care: 1.0, sun: [0.0, 1.0, 0.0], high: 1.0, grown: 0.0, meadow: if subject == growth.FIELD { Meadow.make() } else { Meadow.none() } }
+    Body { subject, faces, organs, hull, lenses: [blank, blank], eye: [0.0, 0.0, 0.0], fine: [1.0, 1.0], care: 1.0, sun: [0.0, 1.0, 0.0], high: 1.0, grown: 0.0, meadow: if subject == growth.FIELD { Meadow.make() } else { Meadow.none() }, after: After { faces: 0, organs: [0, 0, 0], clear: false, glows: false, laced: false, rises: 0.0, swells: 1.0 }, rest: [] }
 }
 
 /// Tells the card how far every axis lies from where each change was started.
 pub fn Body.ways(b: Body, all: [Vec<growth.Way>]) needs { stage.Card } {
     if all.len() == 0 || b.subject == growth.FIELD { return }
+    ways_picture(WAYS, all)
+}
+
+fn ways_picture(id: u32, all: [Vec<growth.Way>]) needs { stage.Card } {
+    if all.len() == 0 { return }
     let words: Vec<u32> = []
     let many = all[0].len()
     for i in 0..all.len() { for k in 0..many { for v in [all[i][k].enter, all[i][k].cost, 0.0, 0.0] { words.push(f(v)) } } }
-    picture(WAYS, many.to_u32(), CHANGES, mut words)
+    picture(id, many.to_u32(), CHANGES, mut words)
 }
 
 /// Hands the numbers of this moment to the card.
@@ -179,24 +211,38 @@ pub fn Body.moment(mut b: Body, mut list: stage.List, frame: [f32]) {
     b.care = growth.mix(0.85, 1.0, std.f32.smoothstep(800.0, 1200.0, std.num.min(frame[p.screen.to_u64()], b.high)))
     b.grown = frame[p.time.to_u64()]
     list.fill(FRAME, 0, frame)
+    if rot.ON { b.after_moment(mut list, frame) }
     list.tie(0, FRAME)
 }
 
 /// Draws all of it. `programs` is the first of SHAPES programs in a row, `lens` 0 for the eye and 1 for the sun. `bare` leaves out what grows in a field around the first plant.
 pub fn Body.draw(b: Body, mut list: stage.List, programs: u32, lens: f32, bare: bool) {
-    let push = [lens, 0.0, 0.0, 0.0]
-    list.bind(0, SPINE)
-    list.bind(1, AXES)
-    list.bind(2, WAYS)
     list.how(stage.TEST + stage.WRITE)
-    if b.faces > 0 { list.draw(programs + STEM, STEMS, 0, b.faces, 0, 0, push) }
-    let (threads, sheets, tufts) = (b.organs[0], b.organs[1], b.organs[2])
-    if threads > 0 { list.draw(programs + ORGAN, THREADS, 0, FINE_ACROSS * FINE_LONG * 6, 0, threads, [lens, FINE_ACROSS.to_f32(), FINE_LONG.to_f32(), 0.0]) }
-    if sheets > 0 { list.draw(programs + ORGAN, SHEETS, 0, ACROSS * LONG * 6, threads, sheets, [lens, ACROSS.to_f32(), LONG.to_f32(), 0.0]) }
-    if tufts > 0 { list.draw(programs + MOSS, TUFTS, 0, TUFT, threads + sheets, tufts, push) }
+    if rot.ON {
+        list.bind(4, CAVES)
+        list.bind(7, LIMBS)
+        b.draw_after(mut list, programs, lens)
+    }
+    b.draw_plant(mut list, programs, lens, b.faces, b.organs, 0)
     if b.hull > 0 {
         list.bind(3, PLACES)
-        list.draw(programs + HULL, SKIN, 0, b.hull, 0, 0, push)
+        list.draw(programs + HULL, SKIN, 0, b.hull, 0, 0, [lens, 0.0, 0.0, 0.0])
     }
     if b.subject == growth.FIELD { b.meadow(mut list, programs + FIELD, lens, bare) }
+}
+
+/// The axes and organs whose numbers on the card lie `shift` above their own.
+fn Body.draw_plant(b: Body, mut list: stage.List, programs: u32, lens: f32, faces: u32, organs: [u32; 3], shift: u32) {
+    let push = [lens, 0.0, 0.0, 0.0]
+    list.bind(0, SPINE + shift)
+    list.bind(1, AXES + shift)
+    list.bind(2, WAYS + shift)
+    if faces > 0 { list.draw(programs + STEM, STEMS + shift, 0, faces, 0, 0, push) }
+    let (threads, sheets, tufts) = (organs[0], organs[1], organs[2])
+    if threads > 0 { list.draw(programs + ORGAN, THREADS + shift, 0, FINE_ACROSS * FINE_LONG * 6, 0, threads, [lens, FINE_ACROSS.to_f32(), FINE_LONG.to_f32(), 0.0]) }
+    // The edge of lace covers only a part of its points, and what stands behind them shows.
+    if rot.ON && b.after.laced && lens == 0.0 { list.how(stage.TEST + stage.WRITE + stage.COVER) }
+    if sheets > 0 { list.draw(programs + ORGAN, SHEETS + shift, 0, ACROSS * LONG * 6, threads, sheets, [lens, ACROSS.to_f32(), LONG.to_f32(), 0.0]) }
+    if rot.ON && b.after.laced && lens == 0.0 { list.how(stage.TEST + stage.WRITE) }
+    if tufts > 0 { list.draw(programs + MOSS, TUFTS + shift, 0, TUFT, threads + sheets, tufts, push) }
 }

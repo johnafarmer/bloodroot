@@ -1,0 +1,4 @@
+namespace rot
+
+/// Whether this build knows rot. build.sh turns it over in a copy of the source, and everything that asks for it is left out of the green files.
+pub const ON: bool = false

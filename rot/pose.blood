@@ -1,0 +1,216 @@
+// The plant as it is at one moment of its death. Every moment is worked out from rest, and never from the one before.
+namespace rot
+
+pub struct Posed {
+    /// Everything where it is now. Organs carry how far their foot is from the axis they hung on, whether they still hang there or not.
+    pub plant: growth.Plant
+    /// Which organ of the plant at rest each of these is.
+    pub who: Vec<u32>
+    /// The way from where each organ was tied to its foot, which turns with it and stays as long as it was.
+    pub ties: Vec<[f32; 3]>
+    /// How loose each organ is: 0 while it hangs, 1 once it falls.
+    pub loose: Vec<f32>
+    /// How far each has turned into something else.
+    pub turned: Vec<f32>
+    /// Whether each is still as it was before the death.
+    pub rests: Vec<bool>
+}
+
+/// `v` turned the shortest way that takes the unit vector `from` to `to`.
+pub fn turned(v: [f32; 3], from: [f32; 3], to: [f32; 3]) -> [f32; 3] {
+    let c = growth.dot(from, to)
+    if c > 0.99999 { return v }
+    if c < -0.999 {
+        // Right round, over any axis square to it.
+        let over = growth.square(from)
+        return growth.sub(growth.scale(over, 2.0 * growth.dot(v, over)), v)
+    }
+    let k = growth.cross(from, to)
+    growth.add(growth.add(growth.scale(v, c), growth.cross(k, v)), growth.scale(k, growth.dot(k, v) / (1.0 + c)))
+}
+
+/// A direction part of the way from `a` to `b`, along the round between them.
+pub fn swung(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    if t <= 0.0 { return a }
+    if t >= 1.0 { return b }
+    let c = std.num.clamp(growth.dot(a, b), -1.0, 1.0)
+    let side = if c < -0.999 { growth.square(a) } else { growth.unit(growth.flat(b, a)) }
+    growth.around(a, side, std.f32.acos(c) * t)
+}
+
+/// How far a stem has given way. In a current it goes softly and comes to rest softly, and else it drops.
+fn Rot.gives(r: Rot, moment: f32, limb: Limb) -> f32 {
+    if r.current > 0.0 { std.f32.smoothstep(limb.yields, limb.yields + limb.takes, moment) } else { sunk(moment, limb.yields, limb.takes) }
+}
+
+/// Where a place of the hull is by now, away from where it was.
+fn Rot.sinks(r: Rot, p: growth.Plant, place: u32, moment: f32) -> [f32; 3] {
+    if place == growth.NONE { return [0.0, 0.0, 0.0] }
+    let c = r.caves[place.to_u64()]
+    growth.scale(growth.sub(c.to, growth.three(p.hull.places[place.to_u64()])), sunk(moment, c.yields, c.takes))
+}
+
+/// The ground and the stump as they lie at a moment, for a finger that looks for them.
+pub fn Rot.sunken(r: Rot, p: growth.Plant, moment: f32) -> growth.Hull {
+    let places: Vec<[f32; 4]> = []
+    for i in 0..p.hull.places.len() {
+        let h = p.hull.places[i]
+        let at = growth.add(growth.three(h), r.sinks(p, i.to_u32(), moment))
+        places.push([at[0], at[1], at[2], h[3]])
+    }
+    growth.Hull { places, skins: [], ..p.hull }
+}
+
+/// Whether an organ that stands on the ground has not begun to move yet. A stump has thousands of tufts of moss, and most of them never do.
+fn Rot.rests(r: Rot, organ: u64, moment: f32) -> bool {
+    let (f, seat) = (r.falls[organ], r.organ_seats[organ])
+    seat != growth.NONE && moment <= r.caves[seat.to_u64()].yields && moment <= f.lets_go && moment <= f.turn.at && moment < f.given && (f.wilts == 0.0 || moment <= f.decay.taken)
+}
+
+/// Whether an organ is a tuft of moss that does nothing in all of the death but sink with the ground, on an axis that stays.
+fn Rot.only_sinks(r: Rot, p: growth.Plant, organ: u64) -> bool {
+    let (o, f) = (p.organs[organ], r.falls[organ])
+    if o.kind != growth.MOSS || r.organ_seats[organ] == growth.NONE || f.wilts != 0.0 || std.num.min(std.num.min(f.lets_go, f.given), f.turn.at) <= 1.0 { return false }
+    let a = p.axes[o.axis.to_u64()]
+    if a.parent != growth.NONE { return false }
+    for k in a.first.to_u64()..(a.first + a.count).to_u64() { if r.limbs[k].yields <= 1.0 && growth.length(growth.sub(r.limbs[k].fallen, p.samples[k].at)) > 0.0001 { return false } }
+    true
+}
+
+/// How the place under an organ sinks: the whole way down, and when it begins and how long it takes.
+pub fn Rot.sinking(r: Rot, p: growth.Plant, organ: u64) -> ([f32; 3], f32, f32) {
+    let seat = r.organ_seats[organ].to_u64()
+    let c = r.caves[seat]
+    (growth.sub(c.to, growth.three(p.hull.places[seat])), c.yields, c.takes)
+}
+
+/// Everything at one moment of the death.
+pub fn Rot.pose(r: Rot, p: growth.Plant, moment: f32) -> Posed { r.pose_some(p, moment, [i.to_u32() for i in 0..p.organs.len()]) }
+
+/// The same without what the card works out alone.
+pub fn Rot.pose_movers(r: Rot, p: growth.Plant, moment: f32) -> Posed { r.pose_some(p, moment, r.movers.clone()) }
+
+fn Rot.pose_some(r: Rot, p: growth.Plant, moment: f32, move who: Vec<u32>) -> Posed {
+    let now = growth.Plant { axes: p.axes.clone(), samples: p.samples.clone(), organs: [p.organs[i.to_u64()] for i in who], ..growth.Plant.new() }
+    for i in 0..p.axes.len() { r.pose_axis(p, mut now, i, moment) }
+    let ties = [o.off for o in now.organs]
+    let loose = [0.0f32 for _ in who]
+    let turned = [0.0f32 for _ in who]
+    let rests = [r.rests(i.to_u64(), moment) for i in who]
+    for k in 0..who.len() {
+        if rests[k] { continue }
+        let i = who[k].to_u64()
+        let (tie, free) = r.pose_organ(p, mut now, i, k, moment)
+        ties[k] = tie
+        loose[k] = free
+        let new = r.falls[i].turn
+        turned[k] = std.f32.smoothstep(new.at, new.at + new.takes, moment)
+    }
+    Posed { plant: now, who, ties, loose, turned, rests }
+}
+
+/// The new life at the same moment, if it moves by more than the wind.
+pub fn Rot.stir(r: Rot, moment: f32) -> Posed {
+    let own = Rot { limbs: r.stirs.clone(), falls: [hanging(o) for o in r.after.organs], axis_seats: [growth.NONE for _ in r.after.axes], organ_seats: [growth.NONE for _ in r.after.organs], current: r.current, ..Rot.none() }
+    own.pose(r.after, moment)
+}
+
+fn Rot.pose_axis(r: Rot, p: growth.Plant, mut now: growth.Plant, i: u64, moment: f32) {
+    let a = p.axes[i]
+    let first = a.first.to_u64()
+    let root = r.limbs[first]
+    let gone = r.gives(moment, root)
+    let at = p.samples[first].at
+    let (from, to) = ([0.0f32, 1.0, 0.0], [0.0f32, 1.0, 0.0])
+    let seat = r.axis_seats[i]
+    if seat != growth.NONE { at = growth.add(at, r.sinks(p, seat, moment)) } else if a.parent != growth.NONE {
+        at = now.at(a.parent, a.joint).at
+        from = p.heading(a.parent, a.joint)
+        to = now.heading(a.parent, a.joint)
+    }
+    // A way may tear a stem from where it stood. It gets there as it falls.
+    at = growth.along(at, growth.sub(root.fallen, r.end_foot(p, i.to_u32())), gone)
+    for k in 0..a.count.to_u64() {
+        let limb = r.limbs[first + k]
+        let s = p.samples[first + k]
+        let last = k + 1 == a.count.to_u64()
+        let m = first + (if last { k - 1 } else { k })
+        let step = growth.sub(p.samples[m + 1].at, p.samples[m].at)
+        let long = growth.length(step)
+        let rest = growth.scale(step, 1.0 / std.num.max(long, 0.000001))
+        let t = r.gives(moment, limb)
+        let way = turned(rest, from, to)
+        if t > 0.0 {
+            let ends = growth.sub(r.limbs[m + 1].fallen, r.limbs[m].fallen)
+            way = swung(way, growth.unit(ends), t)
+            // It keeps its length, unless its way has laid it out longer or shorter.
+            let far = growth.length(ends)
+            if std.f32.abs(far - long) > 0.01 * long { long = growth.mix(long, far, t) }
+        }
+        now.samples[first + k].at = at
+        now.samples[first + k].side = turned(s.side, rest, way)
+        now.samples[first + k].radius = s.radius * growth.mix(1.0, limb.left, std.f32.smoothstep(std.num.min(limb.decay.taken, limb.spent - 0.01), limb.spent, moment)) * (if r.hollow && i == 0 { 0.0 } else { 1.0 })
+        now.samples[first + k].flex = growth.mix(s.flex, limb.sways * (1.0 - std.f32.smoothstep(0.0, 0.15, moment - limb.decay.held)), t)
+        at = growth.along(at, way, long)
+    }
+}
+
+/// Poses organ `i`, which is the `k`th in `now`. Answers the way from where it was tied to its foot, and how loose it is.
+fn Rot.pose_organ(r: Rot, p: growth.Plant, mut now: growth.Plant, i: u64, k: u64, moment: f32) -> ([f32; 3], f32) {
+    let o = p.organs[i]
+    let f = r.falls[i]
+    let seat = r.organ_seats[i]
+    let host = now.at(o.axis, o.sap).at
+    let (tie, toward, face) = (o.off, o.toward, o.face)
+    if seat != growth.NONE { tie = growth.sub(growth.add(foot_of(p, o), r.sinks(p, seat, moment)), host) } else {
+        let (from, to) = (p.heading(o.axis, o.sap), now.heading(o.axis, o.sap))
+        tie = turned(tie, from, to)
+        toward = turned(toward, from, to)
+        face = turned(face, from, to)
+    }
+    let hangs = std.f32.abs(f.wilts) * std.f32.smoothstep(0.0, 0.2 * r.withers, moment - f.decay.taken)
+    if hangs > 0.0 {
+        let low = growth.unit([toward[0] * 0.3, if f.wilts < 0.0 { 1.0 } else { -1.0 }, toward[2] * 0.3])
+        let to = swung(toward, low, hangs)
+        face = turned(face, toward, to)
+        toward = to
+        if seat == growth.NONE && growth.length(tie) > 0.02 {
+            let way = growth.unit(tie)
+            tie = growth.scale(swung(way, growth.unit([way[0], -0.8, way[2]]), hangs * 0.5), growth.length(tie))
+        }
+    }
+    let new = std.f32.smoothstep(f.turn.at, f.turn.at + f.turn.takes, moment)
+    if new > 0.0 {
+        // It goes over to its place in the new thing, whose middle is where it is tied.
+        let way = swung(toward, f.toward, new)
+        face = swung(growth.unit(growth.flat(turned(face, toward, way), way)), f.face, new)
+        toward = way
+        tie = growth.scale(tie, 1.0 - new)
+        now.organs[k].size = growth.mix(o.size, f.turn.size, new)
+    }
+    let foot = growth.add(host, tie)
+    let u = std.num.clamp((moment - f.lets_go) / f.takes, 0.0, 1.0)
+    if u > 0.0 {
+        let ends = growth.add(f.lands, growth.sub(r.sinks(p, f.bed, moment), r.sinks(p, f.bed, 1.0)))
+        let high = std.num.max(foot[1] - ends[1], 0.0)
+        // What is dry sails from side to side, and what is wet drops, or sinks and rocks where there is a current.
+        let sails = (if r.current > 0.0 { 0.8 } else { 1.0 - f.decay.wet }) * std.num.min(high * 0.16, 0.12) * 4.0 * u * (1.0 - u)
+        let beat = std.f32.sin(u * 11.0 + o.seed * 6.0)
+        let across = growth.ahead(o.seed * 40.0)
+        let at = growth.blend(foot, ends, std.f32.smoothstep(0.0, 1.0, u))
+        if r.current <= 0.0 { at[1] = foot[1] + (ends[1] - foot[1]) * u * u }
+        at = growth.along(at, across, sails * beat)
+        let way = swung(toward, f.toward, std.f32.smoothstep(0.0, 1.0, u))
+        way = growth.unit(growth.add(way, [0.0, sails * 4.0 * std.f32.cos(u * 11.0 + o.seed * 6.0), 0.0]))
+        let up = growth.unit(growth.flat(turned(face, toward, way), way))
+        face = swung(up, growth.unit(growth.flat(f.face, way)), std.f32.smoothstep(0.1, 1.0, u))
+        tie = turned(tie, toward, way)
+        toward = way
+        foot = at
+    }
+    now.organs[k].off = growth.sub(foot, host)
+    now.organs[k].toward = toward
+    now.organs[k].face = face
+    if moment >= f.given { now.organs[k].size = 0.0 }
+    (tie, std.f32.smoothstep(0.0, 0.2, u))
+}

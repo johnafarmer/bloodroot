@@ -1,0 +1,129 @@
+/* Bellota, "acorn" in Spanish, by Kemie Guaida and others. SIL Open Font License 1.1. The same letters as on the green side, and here they rot. */
+@font-face { font-family: Bellota; font-weight: 400; src: url(../page/bellota-400.woff2) format("woff2") }
+@font-face { font-family: Bellota; font-weight: 700; src: url(../page/bellota-700.woff2) format("woff2") }
+
+/* Slate, tallow, husk and lichen. The one green is the sap that came over from the other side. */
+:root {
+  color-scheme: light;
+  --side: max(1.1rem, env(safe-area-inset-left)); --tallow: #e6dcc0; --slate: #aeb4c0; --husk: #d3a552; --lichen: #b9d6c6; --peat: #17151d; --sap: #cfe86f; --green: #2f7a3a; --umber: #6b5038;
+  --ink: #35303c; --petal: #fffdf6; --edge: #c9c2b4; --round: #dcdcdd; --page: linear-gradient(#d9dadb, #c2c3c8 45%, #8d8d95);
+}
+:root.night { color-scheme: dark; --ink: #cfcab8; --green: #a9d15f; --petal: #f1f0e6; --edge: #a5a69f; --round: #10131b; --page: linear-gradient(#232b38, #2b3442 34%, #171b24 60%, #0f1016) }
+* { box-sizing: border-box; margin: 0 }
+html, body { height: 100%; overflow: hidden }
+body { font: 400 1.0625rem/1.25 Bellota, "Trebuchet MS", sans-serif; color: var(--tallow); background: var(--page) fixed; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent }
+legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+fieldset { border: 0; padding: 0; min-width: 0 }
+#sky, #plant { position: fixed; inset: 0; width: 100%; height: 100%; aspect-ratio: auto }
+#sky { opacity: 0; transition: opacity .4s }
+#plant { touch-action: none; cursor: grab; padding: 6.6rem 0 19.4rem; outline: 0 }
+#plant:active { cursor: grabbing }
+label { position: relative; cursor: pointer; isolation: isolate }
+label input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; z-index: 1 }
+
+/* A lettered word keeps its room and is read out, and what is seen of it is drawn over it. */
+[data-letters] { position: relative; display: inline-block; white-space: nowrap; color: var(--ink) }
+.lettered { color: transparent }
+[data-letters] canvas { position: absolute; pointer-events: none }
+h1 { position: fixed; left: var(--side); top: max(.7rem, env(safe-area-inset-top)); font-size: 2.3rem; line-height: 1.15; font-weight: 700; pointer-events: none }
+
+#subjects { position: fixed; left: calc(var(--side) - .45rem); top: calc(max(.7rem, env(safe-area-inset-top)) + 3.1rem); display: flex; font-size: 1.3rem }
+#subjects label, #ways label { min-height: 46px; padding: .5rem .45rem 0 }
+/* The unchosen are only fainter. The chosen one has a thread under it. */
+:is(#subjects, #ways) [data-letters] { opacity: .74; transition: opacity .3s }
+:is(#subjects, #ways) :checked + [data-letters], :is(#subjects, #ways) label:hover [data-letters] { opacity: 1 }
+:is(#subjects, #ways) :checked + [data-letters] { font-weight: 700 }
+#subjects label::before, #death::before { content: ""; position: absolute; inset: 0 -.2rem; z-index: -1; border-radius: 50%; background: radial-gradient(closest-side, var(--round), color-mix(in srgb, var(--round) 0%, transparent)); opacity: .6 }
+#subjects label::after { content: ""; position: absolute; left: .4rem; right: .3rem; top: 2.15rem; height: 13px; background: var(--ink); clip-path: inset(0 100% 0 0); transition: clip-path .45s;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 70 13' preserveAspectRatio='none'%3E%3Cpath d='M1 5C14 1 22 3 33 4S54 7 69 3M20 3c0 4-2 5-1 9M44 5c2 3 0 4 1 6M58 5c-1 2 1 3 0 5' fill='none' stroke='%23000' stroke-width='1.500' stroke-linecap='round'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat }
+#subjects label:has(:checked)::after { clip-path: inset(-2px) }
+
+#light { position: fixed; right: calc(var(--side) - .5rem); top: max(.7rem, env(safe-area-inset-top)); width: 48px; height: 48px; padding: 5px; border: 0; background: none; cursor: pointer; border-radius: 50% }
+#light svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 3px var(--round)) }
+#light :is(.petals, .heart, .moon) { transition: transform .6s cubic-bezier(.3, 1.5, .5, 1), opacity .4s }
+.petals path { fill: var(--petal); stroke: #8b8794; stroke-width: 1.2 }
+#light .heart { fill: #c79a45; stroke: #7d5f2a }
+.moon { fill: #dfe3ea }
+.night #light .petals { transform: scale(.1) rotate(-60deg); opacity: 0 }
+.night #light .heart, :root:not(.night) #light .moon { transform: scale(.2); opacity: 0 }
+
+/* Where all of this comes from, under the moon, and the way back to the green side. The runner there is the sap, still awake, with its leaves out. */
+#source, #other { position: fixed; height: 46px; padding: .6rem .5rem 0; font-size: 1.0625rem; color: var(--ink); text-decoration: none; isolation: isolate }
+#source { right: calc(var(--side) - .5rem); top: calc(max(.7rem, env(safe-area-inset-top)) + 3.1rem) }
+#other { left: calc(var(--side) - .5rem); top: calc(max(.7rem, env(safe-area-inset-top)) + 3.1rem + 52px) }
+:is(#source, #other)::before { content: ""; position: absolute; inset: 0 -.3rem; z-index: -1; border-radius: 50%; background: radial-gradient(closest-side, var(--round), color-mix(in srgb, var(--round) 0%, transparent)); opacity: .7 }
+#source::after { content: ""; position: absolute; left: .5rem; right: .5rem; bottom: .75rem; height: 1px; background: var(--ink); opacity: .45 }
+#other::after { content: ""; position: absolute; left: .4rem; right: -.5rem; bottom: -.05rem; height: 15px; background: var(--green); opacity: .85;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 15' preserveAspectRatio='none'%3E%3Cpath d='M1 9C12 4 20 5 34 8S58 11 72 7' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3Cpath d='M68 8.500C68 3 73 0 79 1c0 6-5 9-11 7.500zM34 8c1 4-2 6-6 6 0-4 2-6 6-6z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat }
+:is(#source, #other):hover::after { opacity: 1 }
+
+/* How it goes: a name, and what is said of it. */
+#death { position: fixed; inset: auto 0 14.6rem; text-align: center; pointer-events: none; isolation: isolate }
+#death::before { inset: -.4rem 4% -.8rem; opacity: .75 }
+#ways { display: flex; justify-content: center; align-items: end; gap: .3rem; font-size: 1.3rem; pointer-events: auto; width: fit-content; margin: auto }
+#told { color: var(--ink); min-height: 1.3em; padding: 0 1rem; text-wrap: balance }
+#ways.one { font-size: 1.7rem }
+
+/* By day the ground is darker than ink can stand on, so mist lies there. */
+:root:not(.night) #death::before { inset: -1.8rem 0 -1.3rem; border-radius: 0; opacity: .88; background: linear-gradient(color-mix(in srgb, var(--round) 0%, transparent), var(--round) 38%, var(--round) 68%, color-mix(in srgb, var(--round) 0%, transparent)) }
+:root:not(.night) :is(#subjects, #ways) [data-letters] { opacity: .92 }
+
+/* The ground, cut open. */
+#earth { position: fixed; inset: auto 0 0; width: 100%; height: calc(6.4rem + 132px); pointer-events: none }
+#hint { position: fixed; z-index: 1; inset: auto 0 6.1rem; text-align: center; color: var(--slate); pointer-events: none; transition: opacity .6s }
+#hint.done { opacity: 0 }
+#life { position: fixed; inset: auto 0 6.4rem; height: 132px; display: flex; align-items: start; padding-left: calc(var(--side) - .2rem) }
+#play { flex: none; width: 52px; height: 52px; margin-top: 8px; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 50% }
+#play svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 2px 3px #0008) }
+.hull { fill: #8a7350 } .crack { fill: none; stroke: #463723; stroke-width: 1.4; stroke-linecap: round }
+.go, .stop { fill: #f0e4bd }
+.stop, .playing .go { display: none } .playing .stop { display: inline }
+#line { position: relative; flex: 1; height: 100%; margin-left: -4px; touch-action: none; cursor: ew-resize }
+#line svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none }
+#line input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none }
+.way { fill: none; stroke-linecap: round; stroke-linejoin: round }
+.asleep { stroke: var(--slate); stroke-opacity: .5; stroke-width: 2 } .awake { stroke-width: 4 }
+stop.sap { stop-color: var(--sap) } stop.turn { stop-color: var(--husk) } stop.dead { stop-color: #8c6d4d } stop.new { stop-color: var(--lichen) }
+#line svg g > path { transition: transform .5s cubic-bezier(.3, 1.6, .5, 1), opacity .3s }
+#line svg g > .thread { transition: none }
+.leaf { fill: #8ed64c; opacity: .45; transform: scale(.4) } .leaf.out { opacity: 1; transform: none }
+.root { fill: none; stroke: #a5835a; stroke-width: 1.7; stroke-linecap: round; vector-effect: non-scaling-stroke; opacity: .28; transform: scaleY(.3) } .root.out { opacity: .95; transform: none }
+.sprout { fill: var(--lichen); fill-opacity: 0; stroke: var(--lichen); stroke-width: 1.5; stroke-linecap: round; vector-effect: non-scaling-stroke; opacity: .22; transform: scaleY(.25) } .sprout.out { opacity: 1; transform: none }
+.petal { fill: color-mix(in srgb, #84705a var(--old, 0%), var(--petal)); stroke: color-mix(in srgb, #4d3f33 var(--old, 0%), var(--edge)); stroke-width: .6 }
+.handle { filter: drop-shadow(0 0 6px #f3ecca88) }
+.handle .heart { fill: color-mix(in srgb, #59422f var(--old, 0%), #f7b92a); stroke: color-mix(in srgb, #dcc89a var(--old, 0%), #d98f12); stroke-width: 1.3 }
+.thread { fill: #e9f4ec; stroke: #d5eadd; stroke-width: 1.1; stroke-linecap: round }
+
+#mediums { position: fixed; z-index: 1; inset: auto 0 max(.5rem, env(safe-area-inset-bottom)); display: flex; justify-content: center; gap: .3rem }
+#mediums label { width: 6.6rem; height: 5.3rem; display: grid; justify-items: center; align-content: end; gap: .2rem }
+#mediums svg { width: 42px; height: 42px; transform-origin: 20% 90%; transform: scale(.82); opacity: .72; transition: transform .4s cubic-bezier(.3, 1.8, .5, 1), opacity .3s }
+#mediums :checked ~ svg { transform: scale(1.16) rotate(9deg); opacity: 1 }
+#mediums :checked ~ span { font-weight: 700 }
+
+:focus-visible { outline: 3px solid var(--husk); outline-offset: 2px }
+label:has(:focus-visible), #line:has(:focus-visible) { outline: 3px solid var(--husk); outline-offset: 2px; border-radius: .5rem }
+#plant:focus-visible { outline: 3px solid var(--husk); outline-offset: -6px }
+
+/* Wide enough for the words to stand beside the plant and for one line of ground. */
+@media (min-width: 62rem), (max-height: 32rem) and (min-width: 40rem) {
+  #plant { padding: 2rem 4% 13.6rem }
+  h1 { font-size: 3.5rem; left: 1.9rem; top: 1rem }
+  #subjects { left: auto; right: 5.4rem; top: 1rem; font-size: 1.7rem } #subjects label::after { top: 2.6rem }
+  #light { right: 1.6rem; top: 1rem }
+  #source { right: 1.6rem; top: calc(1rem + 52px); font-size: 1.3rem }
+  #other { left: 1.6rem; top: 5.6rem; font-size: 1.5rem; height: 52px }
+  #death { inset: auto auto 15.5rem 1.9rem; text-align: left; width: 19rem } #death::before { inset: -2rem -3rem }
+  :root:not(.night) #death::before { inset: -3rem -5rem -2.4rem -8rem; border-radius: 50%; background: radial-gradient(closest-side, var(--round) 45%, color-mix(in srgb, var(--round) 0%, transparent)) }
+  #ways { flex-direction: column; align-items: start; margin: 0; gap: 0; font-size: 1.6rem } #ways label { padding: .3rem 0 0 }
+  #ways :checked + [data-letters], #ways.one [data-letters] { font-size: 2.6rem }
+  #told { padding: .3rem 0 0; font-size: 1.25rem; text-wrap: balance }
+  #earth { height: 11.6rem } #life { inset: auto 24rem auto 0; bottom: 11.6rem; transform: translateY(100%); height: 11rem; padding-left: 1.7rem }
+  #mediums { inset: auto 1.4rem 1.3rem auto } #mediums label { width: 7rem }
+  #hint { inset: auto 24rem .5rem 0; font-size: 1.15rem }
+}
+@media (max-height: 32rem) and (min-width: 40rem) { #plant { padding: 1rem 0 11.8rem 18rem } h1 { font-size: 2.6rem } #other { left: 14.2rem; top: 1rem; font-size: 1.3rem } #death { bottom: 12rem } }
+/* On a phone that lies on its side they stand two by two, or they would run into the title. */
+@media (max-height: 27rem) and (min-width: 40rem) { #ways { display: grid; grid-template-columns: auto auto; column-gap: 1.4rem } #ways, #ways :checked + [data-letters] { font-size: 1.35rem } #ways label { min-height: 44px; padding: .5rem 0 0 } #told { font-size: 1.0625rem; padding: 0 } }
+/* Four ways to go stand on one line of a phone. */
+@media (max-width: 27rem) { #ways { font-size: 4.35vw; gap: .1rem } #ways label { padding: .7rem .3rem 0 } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important } }

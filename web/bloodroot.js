@@ -1,6 +1,6 @@
 // <blood-root>: one growing plant in any page. README.md says how to use it.
 import { plant } from './plant.js';
-export { plant };
+export { BloodRoot, plant };
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const LOOK = ':host{display:block;position:relative;aspect-ratio:4/5;touch-action:pan-y;-webkit-tap-highlight-color:transparent}:host([hidden]){display:none}canvas{position:absolute;inset:0;width:100%;height:100%;transition:opacity .4s}p{position:absolute;inset:auto 1em 1em;margin:0;text-align:center}';
@@ -28,7 +28,7 @@ class BloodRoot extends HTMLElement {
   set subject(v) { this.setAttribute('subject', v); }
   get seed() { return +(this.getAttribute('seed') ?? 1); }
   set seed(v) { this.setAttribute('seed', v); }
-  get wind() { return +(this.getAttribute('wind') ?? 0.25); }
+  get wind() { return between(+(this.getAttribute('wind') ?? 0.25) || 0, 0, 1); }
   set wind(v) { this.setAttribute('wind', v); }
   get autoplay() { return this.hasAttribute('autoplay'); }
   set autoplay(v) { this.toggleAttribute('autoplay', v); }
@@ -68,7 +68,7 @@ class BloodRoot extends HTMLElement {
   /** How much comes to life between two moments, 1 for the average of its whole life. */
   flush(from, to) { return this.#it?.flush(from, to) ?? 0; }
   /** Turns it, in radians. */
-  turn(yaw, pitch = this.#pitch) { this.#yaw = yaw; this.#pitch = between(pitch, -0.05, 1); this.#it?.turn(this.#yaw, this.#pitch); this.#ask(); }
+  turn(yaw, pitch = this.#pitch) { if (!Number.isFinite(yaw + pitch)) return; this.#yaw = yaw; this.#pitch = between(pitch, -0.05, 1); this.#it?.turn(this.#yaw, this.#pitch); this.#ask(); }
   get turned() { return [this.#yaw, this.#pitch]; }
 
   attributeChangedCallback(name, _, value) {
@@ -93,6 +93,8 @@ class BloodRoot extends HTMLElement {
     queueMicrotask(() => { if (!this.isConnected) { this.#watch.forEach((stop) => stop()); this.#watch = []; this.#seen = false; this.#close(); } });
   }
 
+  /** Opens the plant on its canvas. The element that knows rot does more here. */
+  opens(canvas, subject, seed) { return plant(canvas, subject, seed); }
   async #open() {
     this.#opening = true;
     const canvas = this.#canvas = document.createElement('canvas'), mine = () => this.#canvas === canvas, { subject, seed } = this;
@@ -103,7 +105,7 @@ class BloodRoot extends HTMLElement {
     // Until then a lost canvas would be a pale box on the page, so it is not shown.
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); canvas.style.visibility = 'hidden'; if (mine()) this.#it = null; });
     canvas.addEventListener('webglcontextrestored', () => { if (mine()) { this.#close(); this.#ask(); } });
-    const it = await plant(canvas, subject, seed).catch((e) => { console.error(e); return null; });
+    const it = await this.opens(canvas, subject, seed).catch((e) => { console.error(e); return null; });
     while (it && mine() && it.card.hands.card_making() && !it.card.gl.isContextLost()) await new Promise((next) => setTimeout(next, 30));
     this.#opening = false;
     if (!mine()) { it?.card.gl.getExtension('WEBGL_lose_context')?.loseContext(); this.#ask(); return; }
@@ -144,7 +146,8 @@ class BloodRoot extends HTMLElement {
       this.#frame = 0;
       const passed = this.#last ? Math.min((now - this.#last) / 1000, 0.05) : 1 / 60;
       if (this.#playing) { const to = this.#grown + passed / this.seconds; this.#playing = to < 1; this.growth = to; }
-      this.#last = this.#draw(passed) || this.#playing ? now : 0;
+      // Where a picture has asked for the next one, as a death does, the clock runs on as well.
+      this.#last = this.#draw(passed) || this.#playing || this.#frame ? now : 0;
       if (this.#last) this.#ask();
     });
   }
@@ -192,4 +195,5 @@ class BloodRoot extends HTMLElement {
     if (!h?.held) this.#touch(e, 0);
   }
 }
-customElements.get('blood-root') ?? customElements.define('blood-root', BloodRoot);
+// bloodroot-rot.js brings an element of its own under the same name, and its build says so in ROTS.
+if (typeof ROTS === 'undefined') customElements.get('blood-root') ?? customElements.define('blood-root', BloodRoot);

@@ -1,0 +1,23 @@
+// The light of the dark side. While a plant dies its warm day goes over to a cool moon, the same for every way to rot, and each medium has a moon of its own.
+namespace medium
+
+// Notes on its text, which travels to the card without them:
+// - `moon_`: How far the light has gone over: all the way by the middle of a death.
+// - `by_night`: A meadow by night lies in a moon already, so there this one darkens nothing.
+// - `greenless`: That other moon is green, for what lives. As a meadow dies its light goes grey and cool and stays as strong as it was.
+// - `moonlight`: What is left of the light on living tissue.
+// - `moonlit`: What is left of the paper, which stays pale so that the ink holds.
+// - `moon_squares`: Every color of the ramps has one other that it is by moonlight, so there are never more colors than before. It goes there in four steps.
+fn moon() -> shade.Piece {
+    shade.piece("moon", [body.frame()], shade.Glsl"""
+        float moon_() { return smoothstep(0.0, 0.5, time.z); }
+        vec3 by_night(vec3 moon) { return mix(vec3(1.0), mix(moon, vec3(1.0), screen_.w), moon_()); }
+        vec3 moonlight() { return by_night(vec3(0.50, 0.71, 0.98)); }
+        vec3 moonlit() { return by_night(vec3(0.69, 0.81, 0.95)); }
+        vec3 greenless(vec3 light) { return mix(light, dot(light, vec3(0.30, 0.59, 0.11)) * vec3(0.80, 0.97, 1.24), moon_()); }
+        vec3 moon_squares(vec3 c) {
+          float grey = dot(c, vec3(0.30, 0.59, 0.11));
+          return mix(c, mix(vec3(grey), c, 0.78) * mix(vec3(0.76, 0.89, 0.97), vec3(0.92, 0.94, 1.0), screen_.w) + vec3(0.0, 0.005, 0.03), floor(moon_() * 4.0 + 0.5) * 0.25);
+        }
+        """)
+}

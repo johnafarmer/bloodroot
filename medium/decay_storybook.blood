@@ -1,0 +1,98 @@
+// How a painted page rots: the color runs out of its washes and leaves bare paper between inked veins, and a tide mark stands where it stopped.
+namespace medium
+
+// Notes on its text, which travels to the card without them:
+// - Paper, stained by what was on it, is what is left where the flesh is gone, so a leaf becomes a drawing of its veins. Only bark that has torn is cut out, and the pen goes round that.
+// - `storybook_rot` is asked for the washes, and `storybook_lines` for the pen, since the ink of the veins stays when the color goes.
+// - `storybook_left`: What has gone clear is bare paper so thin that one sees through it, inside lines that stay.
+// - The border is still wet: a line of the pen with its color run out to both sides.
+// - What is wet runs: the washes gather at the tip, and the ink of the veins creeps out into the paper. A bell is one thin wash with a wet rim.
+// - A wing is bare paper between the ink veins its leaf had, and it holds more of the moon than what is dead.
+// - The mark: pigment gathers in a line where the wash has dried back to.
+fn decay_storybook() -> shade.Piece {
+    shade.piece("decay_storybook", [decay(), page()], shade.Glsl"""
+        bool storybook_bare(Place p) { return torn_(p); }
+
+        float storybook_left(Place p) {
+          // Between blades a sail is whole, so that no blade is drawn across it.
+          if (p.kind == SAIL) return starts[0].z < 5.0 ? 1.0 : clamp(0.66 + 0.34 * max(rays(p), exp(-max(p.rim, 0.0) / max(0.011, 1.3 * p.point))), 0.0, 0.98);
+          if (p.kind == BLADE || p.kind == SEED) return 1.0 - 0.34 * clear_as(p);
+          float rim = axis_(p.kind) ? 0.0 : exp(-max(p.rim, 0.0) / max(0.009, 1.3 * p.point));
+          if (glass(p) > 0.0) return 1.0 - glass(p) * (0.02 + 0.98 * (p.kind == THREAD || p.kind == HEART ? 0.15 : 0.45 * smoothstep(1.0, 0.55, p.at.y) * (1.0 - rim)));
+          return 1.0 - clear_as(p) * (1.0 - 0.9 * lip_(p)) * (1.0 - clamp(0.58 + 0.42 * max(smoothstep(0.1, 0.6, max(p.rib, p.vein)), rim), 0.0, 0.98));
+        }
+
+        void storybook_rot(inout Place p, inout vec3 wash, inout vec3 into, inout vec3 cool, inout float run) {
+          if (hollow_) { wash = into = mix(INK, dye(1), 0.25); cool = INK; return; }
+          if (newborn(p) && p.kind == BLADE) { wash = mix(dye(0), PAPER, 0.25); into = mix(dye(2), PAPER, 0.4); return; }
+          if (p.kind == ARM) { wash = mix(PAPER, dye(3), 0.45); into = PAPER; cool = dye(3); return; }
+          if (p.kind == SPROUT && soaked()) {
+            vec3 c = mix(reef(p.own), vec3(1.0, 0.84, 0.95), 0.8 * screen_.w);
+            wash = mix(PAPER, c, 0.95); into = mix(PAPER, c, 0.35); run = smoothstep(0.55, 0.62, bark(p.at.x, p.at.y, s_skin.z, vec2(6.0, 6.0)).b); cool = mix(c, INK, 0.45 - 0.35 * screen_.w);
+            return;
+          }
+          if (p.kind == SPROUT) { wash = mix(PAPER, dye(3), 0.9); into = mix(PAPER, dye(3), 0.5); cool = mix(dye(3), INK, 0.35); return; }
+          if (p.kind == FUR) { wash = dye(1) * 0.80; into = dye(1); cool = vec3(0.42, 0.40, 0.56); return; }
+          if (newborn(p) && p.kind == LEAF) { wash = mix(PAPER, dye(0), 0.45); into = PAPER; cool = p.grown > 0.95 ? vec3(0.86, 0.86, 0.92) : vec3(0.74, 0.76, 0.88); run = smoothstep(0.05, 0.35, p.at.y); return; }
+          if (newborn(p)) { p.sun_ = 0.42 + 0.45 * p.sun_; p.lit = p.kind == SAIL ? 0.8 : max(p.lit, 0.7); p.open = max(p.open, 0.8); wash = mix(PAPER, dye(3), 0.9); into = mix(PAPER, dye(3), 0.5); cool = mix(dye(3), vec3(0.50, 0.58, 0.72), 0.6); return; }
+          float bell = glass(p);
+          vec3 t = turned_(p) * (1.0 - bell);
+          if (soaked() && petals(p.kind)) t.x *= 0.45;
+          if (bell > 0.0) {
+            vec3 keeps = mix(wash, into, 0.6), rim = mix(keeps, vec3(0.42, 0.36, 0.80), 0.65);
+            wash = mix(wash, mix(PAPER, keeps, 0.45), bell); into = mix(into, rim, bell); cool = mix(cool, vec3(0.66, 0.70, 0.95), bell);
+            // By night a meadow loses most of its light and its colors turn, so there a bell is nearly the bare paper, with a violet rim.
+            wash = mix(wash, vec3(0.90, 0.93, 1.0), 0.85 * screen_.w * bell); into = mix(into, vec3(0.50, 0.34, 1.0), 0.90 * screen_.w * bell); cool = mix(cool, vec3(0.80, 0.92, 1.0), screen_.w * bell);
+            // Light comes through it from every side.
+            p.sun_ = mix(p.sun_, max(abs(p.sun_), 0.45), bell); p.lit = mix(p.lit, max(p.lit, 0.8), bell);
+            run = mix(run, smoothstep(0.62, 0.95, p.at.y + 0.18 * (texture(t5_grain, p.skin * 2.0).r - 0.5)), bell);
+          }
+          if (t.x > 0.0) {
+            vec3 first = mix(dye(0), PAPER, 0.12), last = mix(dye(1), PAPER, mix(0.35, 0.10, s_rot.y)), dead = mix(first, last, t.y);
+            dead = mix(dead, mix(dye(2), PAPER, 0.5), t.z);
+            dead = mix(dead, mix(PAPER, dye(0), 0.22), clear_as(p));
+            if (woody(p.kind)) t.x *= 0.5;
+            if (p.field && soaked()) dead = mix(first, last, t.y);
+            if (p.kind == GROUND) t.x *= p.field ? 0.7 : 0.35;
+            wash = mix(wash, dead, t.x);
+            into = mix(into, mix(first, dead, 0.5), t.x);
+            cool = mix(cool, mix(vec3(0.60, 0.50, 0.62), vec3(0.42, 0.42, 0.52), s_rot.y), t.x);
+          }
+          if (soaked() && s_rot.x > 0.0 && leafy_(p.kind) && bell <= 0.0) {
+            // The wash runs down to the tip and dries there.
+            float ran = smoothstep(0.0, 0.25, s_rot.x), pool = smoothstep(0.35, 0.95, p.at.y + 0.35 * (texture(t5_grain, p.skin * 2.6).r - 0.5));
+            wash = p.kind == BLADE ? mix(wash, mix(vec3(0.46, 0.82, 0.68), vec3(0.68, 0.98, 0.84), screen_.w), 0.75 * ran) : mix(wash, PAPER, 0.62 * ran); into = mix(into, dye(1) * vec3(0.62, 0.80, 0.95), 0.8 * ran); run = mix(run, pool, ran);
+          }
+          float on = crust(p);
+          vec3 new = soaked() ? mix(reef(reef_at(p)), PAPER, p.field ? 0.35 : 0.0) : dye(3);
+          if (soaked()) cool = mix(cool, vec3(0.80, 0.72, 0.90), on);
+          new = mix(new, p.kind == BLADE ? vec3(1.0, 0.88, 0.96) : vec3(1.0, 0.72, 0.90), 0.75 * screen_.w * step(0.5, s_rot.y));
+          wash = mix(wash, new, on * 0.8); into = mix(into, mix(new, PAPER, 0.4), on * 0.8);
+        }
+
+        vec3 storybook_lines(Place p, vec3 c, inout float ink) {
+          if (p.kind == SAIL) ink = 0.55 * rays(p);
+          float wet = border(p);
+          if (wet > 0.0) { c = mix(c, edge_(), 0.9 * smoothstep(0.05, 0.4, wet)); ink = max(ink, 0.8 * smoothstep(0.80, 0.88, wet)); }
+          if (newborn(p) && p.kind == LEAF) {
+            float net = 0.85 * smoothstep(0.62, 0.86, holds(p)) * smoothstep(2.5, 7.0, p.wide);
+            ink = max(max(ink, net), 0.9 * smoothstep(0.045, 0.025, abs(eye_ring(p) - 0.075)) * smoothstep(9.0, 16.0, p.wide));
+            return c * vec3(1.22, 1.11, 1.02);
+          }
+          if (glass(p) > 0.0) ink *= 1.0 - 0.45 * glass(p);
+          if (s_rot.x <= -0.04) return c;
+          if (soaked()) {
+            // Wet ink does not stay in its line. It creeps out of the veins into the paper, darkest on the border.
+            float blot = texture(t5_grain, p.skin * 7.0).g, fresh = smoothstep(-0.04, 0.0, s_rot.x) * smoothstep(0.16, 0.02, s_rot.x), near_ = max(p.rib, p.vein);
+            ink *= 1.0 - 0.85 * smoothstep(0.0, 0.12, s_rot.x) * (leafy_(p.kind) ? 1.0 : 0.0);
+            c = mix(c, mix(INK, vec3(0.20, 0.36, 0.52), 0.6), fresh * (1.0 - glass(p)) * smoothstep(0.35, 0.75, blot * 0.8 + 0.6 * near_) * 0.7);
+            return c;
+          }
+          if (s_rot.x <= 0.0) return c;
+          float left = holds(p) - s_rot.z * 1.06;
+          float gone = leafy_(p.kind) && p.kind != BLADE ? smoothstep(0.05, -0.05, left) * smoothstep(0.0, 0.1, s_rot.z) : 0.0, mark = gone * exp(-abs(left + 0.05) * 26.0);
+          if (p.kind == LEAF) ink = max(ink, 0.75 * smoothstep(0.80, 0.95, holds(p)) * smoothstep(0.15, 0.5, s_rot.z) * smoothstep(3.0, 9.0, p.wide));
+          return mix(mix(c, mix(PAPER, dye(0), 0.30) * mix(0.70, 0.95, clamp(p.open * 0.6 + 0.5 * p.lit, 0.0, 1.0)), gone * 0.80), dye(1), mark * 0.7);
+        }
+        """)
+}

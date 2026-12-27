@@ -3,7 +3,7 @@ namespace body
 /// The skin of the ground and of a stump, and the cushion of moss that swells on it. It lies in a picture of its own, two rows for each row of the net.
 /// The first tufts stand on bare bark, and only then does the cushion close under them.
 fn hull() -> shade.Piece {
-    shade.piece("hull", [spine()], shade.Glsl"""
+    let p = shade.piece("hull", [spine()], shade.Glsl"""
         uniform sampler2D t3_hull;
         ivec2 size_;
         vec4 look_(ivec2 c, int part) {
@@ -12,6 +12,7 @@ fn hull() -> shade.Piece {
         }
         vec3 place(ivec2 c) {
           vec4 a = look_(c, 0), b = look_(c, 1);
+          /*~sinks*/
           return a.xyz + normalize(vec3(a.x, 0.12 + 2.5 * abs(b.w), a.z)) * b.y * smoothstep(0.0, 0.3, time.x - b.x);
         }
         void main() {
@@ -25,19 +26,26 @@ fn hull() -> shade.Piece {
           s_along = normalize(up + vec3(0.0, 1e-7, 0.0));
           s_skin = b.w < 0.0 ? vec4(a.z, a.x, 0.5, 1.0) : vec4(a.w, float(c.x) / float(size_.x - 1), length(a.xz), b.w);
           s_life = green ? vec4(age, smoothstep(0.0, 0.2, age), b.z, 0.3) : vec4(time.x + 1.0, 1.0, b.z, 0.0);
+          /*~rots*/
           s_who = vec2(green ? 11.0 : b.w < 0.0 ? 14.0 : 0.0, 0.0);
           show_(place(c), passed_at(0, a.w, 0.0), true);
         }
         """)
+    if rot.ON { return taught(move p, [caves()], [
+            ("sinks", "a.xyz = caved(ivec2((c.x + size_.x - 1) % (size_.x - 1), clamp(c.y, 0, size_.y - 1)), a.xyz);"),
+            ("rots", "s_rot = rot_of(texelFetch(t4_caves, ivec2(c.x, c.y * 3 + 1), 0), 0.0);"),
+        ]) }
+    p
 }
 
 /// So many corners has a tuft: six small leaves of three triangles.
 const TUFT: u32 = 54
 
 /// A tuft of moss is a star of small leaves that opens as it comes up through the cushion.
+/// Where rot is known, one that stands on what sinks goes down with it: `o_loose` says how far and when that begins, and `o_turn.x` how long it takes.
 /// Each leaf has two corners at its foot, two half way and one at its tip, and `corners` says which of them its triangles take.
 fn moss() -> shade.Piece {
-    shade.piece("moss", [spine(), hung()], shade.Glsl"""
+    let p = shade.piece("moss", [spine(), hung()], shade.Glsl"""
         const int corners[9] = int[9](0, 1, 2, 1, 3, 2, 2, 3, 4);
         void main() {
           int leaf = gl_VertexID / 9, c = corners[gl_VertexID % 9];
@@ -53,8 +61,11 @@ fn moss() -> shade.Piece {
           s_along = normalize(out_ * sin(tilt) + up * cos(tilt));
           s_skin = vec4(v * size, u, v, 0.1 * size);
           s_life = vec4(age, life, o_more.y * mix(0.5, 1.0, v), 0.6);
+          /*~rots*/
           s_who = vec2(11.0, o_off.w);
-          show_(s.at + o_off.xyz + o_toward.xyz * o_more.x * smoothstep(0.0, 0.3, age) + size * (leafy + over * u * (0.14 - 0.12 * v)), passed, life > 0.0);
+          show_(s.at + o_off.xyz/*~sinks*/ + o_toward.xyz * o_more.x * smoothstep(0.0, 0.3, age) + size * (leafy + over * u * (0.14 - 0.12 * v)), passed, life > 0.0);
         }
         """)
+    if rot.ON { return taught(move p, [], [("rots", "s_rot = rot_of(o_rot, 0.0); float sunk = o_turn.x > 0.0 ? clamp((time.z - o_loose.w) / o_turn.x, 0.0, 1.0) : 0.0;"), ("sinks", " + o_loose.xyz * (sunk * sunk * (2.2 - 1.2 * sunk))")]) }
+    p
 }

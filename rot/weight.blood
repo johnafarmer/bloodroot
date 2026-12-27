@@ -1,0 +1,219 @@
+// What weight does once a plant has nothing left to hold itself up with.
+namespace rot
+
+/// How far something has got that began to give way at `yields`: slow at first, then fast, and it stops short.
+pub fn sunk(moment: f32, yields: f32, takes: f32) -> f32 {
+    let u = std.num.clamp((moment - yields) / takes, 0.0, 1.0)
+    u * u * (2.2 - 1.2 * u)
+}
+
+/// How a stem goes down.
+@derive(Copy)
+pub struct Slump {
+    /// Up to this share of its length it keeps the shape it has.
+    pub keeps: f32
+    /// How fast it bends over beyond that, in radians a unit: 60 snaps, 3 sags. Only what grew out sideways does. A stem that stands upright breaks there.
+    pub limp: f32
+    /// When it begins to give way, and for how long it does.
+    pub yields: f32
+    pub takes: f32
+}
+
+/// Works out where a stem comes to lie and when it goes there. Its parent has to be done before it. It leaves its parent where that lies by then, bends over, and
+/// what touches the ground lies along it, every part as long as it was. What stands upright never comes over in a bow: it breaks
+/// where it no longer keeps its shape, and the rest leans straight down from there or lies.
+pub fn Rot.slump(mut r: Rot, p: growth.Plant, axis: u32, s: Slump) {
+    let a = p.axes[axis.to_u64()]
+    let first = a.first.to_u64()
+    let at = r.end_foot(p, axis)
+    let (from, to) = r.end_turn(p, axis)
+    let pitch: f32 = 1.5
+    let low = at[1] - r.floor(p, at) < 0.06
+    let upright = turned(p.heading(axis, a.base), from, to)[1] > 0.45
+    // What leaves the ground sideways stands with all of its length or not at all.
+    let keeps = if low && !upright && s.keeps < 1.0 { 0.0 } else { s.keeps * (a.count - 1).to_f32() }
+    let broken = false
+    let leans: f32 = 0.0
+    // They do not all lie in one plane.
+    let pile = 0.004 + 0.007 * (axis % 5).to_f32()
+    for k in 0..a.count.to_u64() {
+        r.limbs[first + k].fallen = at
+        r.limbs[first + k].yields = s.yields
+        r.limbs[first + k].takes = s.takes
+        if k + 1 == a.count.to_u64() { break }
+        let rest = growth.scale(growth.sub(p.samples[first + k + 1].at, p.samples[first + k].at), 1.0 / a.step)
+        let long = a.step * growth.length(rest)
+        let d = turned(growth.unit(rest), from, to)
+        let steep = std.f32.asin(std.num.clamp(d[1], -1.0, 1.0))
+        let sap = k.to_f32() * a.step
+        if k.to_f32() < keeps {
+            at = growth.along(at, d, long)
+            continue
+        }
+        if !broken {
+            // What snaps hangs from there at once, and what sags takes its time.
+            pitch = std.num.min(steep, 0.0) - std.num.min(s.limp * 0.05, 1.1)
+            let high = at[1] - r.floor(p, at)
+            leans = if high < 0.03 { 0.0 } else { -std.f32.asin(std.num.clamp(high / (a.step * (a.count.to_u64() - 1 - k).to_f32()), 0.5, 0.97)) }
+            broken = true
+        }
+        pitch = if low || upright { leans } else { std.num.max(std.num.min(pitch, steep) - s.limp * a.step, -1.5) }
+        // Which way it goes over: the way it leaned, wandering a little.
+        let lean = if std.f32.abs(d[1]) > 0.985 { growth.ahead(p.samples[first + k].lean) } else { growth.unit([d[0], 0.0, d[2]]) }
+        let wander = 0.35 * std.f32.sin(sap * 9.0 + axis.to_f32())
+        let level = growth.unit(growth.along(lean, [-lean[2], 0.0, lean[0]], wander))
+        let rise = std.f32.sin(pitch) * long
+        let next = growth.along(at, level, std.f32.cos(pitch) * long)
+        let floor = r.floor(p, next) + p.samples[first + k].radius + pile
+        if at[1] + rise < floor {
+            // It lies on what is there, or slides down in front of what is too high to climb.
+            rise = std.num.clamp(floor - at[1], -long, long * 0.7)
+            pitch = std.f32.asin(rise / long)
+            if floor - at[1] > long * 2.0 { level = growth.unit(growth.add(level, growth.scale(growth.unit([at[0], 0.0, at[2]]), 1.5))) }
+        }
+        at = growth.add(growth.along(at, level, std.f32.sqrt(std.num.max(long * long - rise * rise, 0.0))), [0.0, rise, 0.0])
+    }
+}
+
+/// Where the foot of an axis is once all has fallen, if it stays with what it stands on.
+fn Rot.end_foot(r: Rot, p: growth.Plant, axis: u32) -> [f32; 3] {
+    let a = p.axes[axis.to_u64()]
+    let rest = p.samples[a.first.to_u64()].at
+    if a.parent == growth.NONE { return rest }
+    let seat = r.axis_seats[axis.to_u64()]
+    if seat != growth.NONE { return growth.add(rest, growth.sub(r.caves[seat.to_u64()].to, growth.three(p.hull.places[seat.to_u64()]))) }
+    r.lies(p, a.parent, a.joint)
+}
+
+/// How the parent of an axis has turned at its joint by then: from which direction to which.
+fn Rot.end_turn(r: Rot, p: growth.Plant, axis: u32) -> ([f32; 3], [f32; 3]) {
+    let a = p.axes[axis.to_u64()]
+    if a.parent == growth.NONE || r.axis_seats[axis.to_u64()] != growth.NONE { return ([0.0, 1.0, 0.0], [0.0, 1.0, 0.0]) }
+    let b = p.axes[a.parent.to_u64()]
+    let i = std.num.min(std.f32.clamp((a.joint - b.base) / b.step, 0.0, 100000.0).to_u32(), b.count - 2)
+    let k = (b.first + i).to_u64()
+    (p.heading(a.parent, a.joint), growth.unit(growth.sub(r.limbs[k + 1].fallen, r.limbs[k].fallen)))
+}
+
+/// Where the middle of an axis lies in the end, at a sap distance.
+pub fn Rot.lies(r: Rot, p: growth.Plant, axis: u32, sap: f32) -> [f32; 3] {
+    let a = p.axes[axis.to_u64()]
+    let place = std.f32.clamp((sap - a.base) / a.step, 0.0, (a.count - 1).to_f32())
+    let i = std.num.min(place.to_u32(), a.count - 2)
+    let k = (a.first + i).to_u64()
+    growth.blend(r.limbs[k].fallen, r.limbs[k + 1].fallen, place - i.to_f32())
+}
+
+/// How high the real ground is under a place: the soil, a root, or the top of a stump as far as it will have caved in. Beyond the soil it is level.
+pub fn Rot.floor(r: Rot, p: growth.Plant, at: [f32; 3]) -> f32 {
+    if r.caves.len() == 0 { return 0.0 }
+    let wide = (p.hull.across + 1).to_u64()
+    let k = column(p.hull, at)
+    let far = std.f32.hypot(at[0], at[2])
+    let high: f32 = 0.0
+    let before = r.caves[k].to
+    k += wide
+    while k < r.caves.len() {
+        let here = r.caves[k].to
+        let (a, b) = (std.f32.hypot(before[0], before[2]), std.f32.hypot(here[0], here[2]))
+        if (a - far) * (b - far) <= 0.0 && a != b { high = std.num.max(high, growth.mix(before[1], here[1], (far - a) / (b - a))) }
+        before = here
+        k += wide
+    }
+    high
+}
+
+/// Lets go of an organ: it comes loose at `lets_go`, falls from wherever its stem has it by then, and lies flat on the real ground. `drift` is how far it may be carried
+/// on the way down. What lets go of a stem that is down already stays beside it.
+pub fn Rot.drop(mut r: Rot, p: growth.Plant, organ: u64, lets_go: f32, drift: f32) {
+    let o = p.organs[organ]
+    let c = luck(o, 911)
+    let a = p.axes[o.axis.to_u64()]
+    let stem = r.limbs[(a.first + std.num.min(std.f32.clamp((o.sap - a.base) / a.step, 0.0, 100000.0).to_u32(), a.count - 1)).to_u64()]
+    let down = stem.yields + 0.5 * stem.takes < lets_go
+    let from = if down { r.lies(p, o.axis, o.sap) } else { foot_of(p, o) }
+    let away = if down { drift * 0.3 } else { drift }
+    let turn = c.between(0.0, std.f32.TAU)
+    let far = away * std.f32.sqrt(c.part())
+    // Leaves gather under a plant and do not scatter over the page.
+    let near = if down { 1.0 } else { c.between(0.45, 1.0) }
+    let at = growth.add(growth.scale([from[0], 0.0, from[2]], near), growth.scale(growth.ahead(turn), far))
+    let long = if o.kind == growth.STALK { o.form } else { o.size }
+    at[1] = r.floor(p, at) + 0.006 + 0.012 * c.part()
+    let toward = r.leans(p, at, growth.ahead(c.between(0.0, std.f32.TAU)), long)
+    let high = std.num.max(foot_of(p, o)[1] - at[1], 0.0)
+    r.falls[organ].lets_go = lets_go
+    r.falls[organ].takes = if down { 0.05 } else { 0.03 + 0.09 * std.f32.sqrt(high) }
+    r.falls[organ].lands = at
+    r.falls[organ].toward = toward
+    r.falls[organ].face = growth.unit(growth.flat([c.between(-0.35, 0.35), if c.part() < 0.3 { -1.0 } else { 1.0 }, c.between(-0.35, 0.35)], toward))
+    r.falls[organ].bed = bed(p, at)
+}
+
+/// Which way a leaf points that lies at `at`, `long` as it is: `way` along the ground, and leaning on whatever is under its tip. Where that would push it into the wood of a stump
+/// it turns until it lies free, and if there is no such way it takes the one that is nearly free.
+fn Rot.leans(r: Rot, p: growth.Plant, at: [f32; 3], way: [f32; 3], long: f32) -> [f32; 3] {
+    let best = way
+    let least = std.f32.MAX
+    let turn = std.f32.atan2(way[2], way[0])
+    for k in 0..12 {
+        let side: f32 = if k % 2 == 0 { 1.0 } else { -1.0 }
+        let to = growth.ahead(turn + side * 0.55 * ((k + 1) / 2).to_f32())
+        let tip = growth.along(at, to, long * 0.8)
+        tip[1] = growth.mix(at[1], r.floor(p, tip) + 0.01, 0.8)
+        let lies = growth.unit(growth.sub(tip, at))
+        let deep: f32 = 0.0
+        for u in [0.4f32, 0.7, 1.0] {
+            let q = growth.along(at, lies, long * u)
+            deep = std.num.max(deep, r.floor(p, q) - q[1])
+        }
+        if deep < least {
+            least = deep
+            best = lies
+        }
+        if least < 0.015 { break }
+    }
+    best
+}
+
+/// The place of the hull something lies on, or NONE beyond the soil.
+fn bed(p: growth.Plant, at: [f32; 3]) -> u32 {
+    if p.hull.places.len() == 0 { return growth.NONE }
+    let wide = (p.hull.across + 1).to_u64()
+    let far = std.f32.hypot(at[0], at[2])
+    let k = column(p.hull, at)
+    if std.f32.hypot(p.hull.places[k][0], p.hull.places[k][2]) < far { return growth.NONE }
+    // The highest place that is as far out.
+    let best = k
+    let high = std.f32.MIN
+    while k < p.hull.places.len() {
+        let h = p.hull.places[k]
+        if std.f32.abs(std.f32.hypot(h[0], h[2]) - far) < 0.03 && h[1] > high {
+            high = h[1]
+            best = k
+        }
+        k += wide
+    }
+    best.to_u32()
+}
+
+/// A stump, if the plant stands on one, caves in by `deep`, 0 to 1: its heart falls in first and farthest, and what is left of the bark stands ragged round it. Soil stays where it is.
+/// It goes down between `yields` and `yields + takes`, the high places first.
+pub fn Rot.cave(mut r: Rot, p: growth.Plant, deep: f32, yields: f32, takes: f32, seed: f32) {
+    for k in 0..r.caves.len() {
+        let h = p.hull.places[k]
+        let bare = p.hull.skins[k][3]
+        if bare < 0.0 { continue }
+        r.hollow = true
+        let far = std.f32.hypot(h[0], h[2])
+        let turn = growth.ahead(std.f32.atan2(h[2], h[0]))
+        // How much of the wall stands on this side.
+        let stands = 1.0 - deep * std.f32.smoothstep(0.15, 0.75, growth.noise([turn[0] * 2.6 + seed, 0.0, turn[2] * 2.6]) * 0.75 + 0.25 * growth.noise([turn[0] * 11.0, seed, turn[2] * 11.0]))
+        let heart = std.f32.smoothstep(0.36, 0.12, far) * std.f32.smoothstep(0.0, 0.5, bare)
+        let high = std.num.max(h[1], 0.0) * growth.mix(stands, 1.0 - 0.92 * deep, heart)
+        let lean = 1.0 - 0.10 * deep * std.f32.smoothstep(0.1, 0.8, h[1])
+        r.caves[k].to = [h[0] * lean, std.num.min(h[1], high), h[2] * lean]
+        r.caves[k].yields = yields + 0.08 * (1.0 - std.num.clamp(h[1], 0.0, 1.0)) * (1.0 - heart)
+        r.caves[k].takes = takes
+    }
+}

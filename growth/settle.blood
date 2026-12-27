@@ -80,7 +80,8 @@ pub const TUFTS: u32 = 2
 pub fn Organ.mesh(o: Organ) -> u32 {
     match o.kind {
         MOSS => TUFTS,
-        STALK | THREAD | HEART | LEAFLET | GRASS => THREADS,
+        // 21 is an arm, which only comes after a death.
+        STALK | THREAD | HEART | LEAFLET | GRASS | 21 => THREADS,
         _ => SHEETS,
     }
 }

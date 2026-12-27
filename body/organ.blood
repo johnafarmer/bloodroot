@@ -8,13 +8,16 @@ const FINE_LONG: u32 = 7
 
 /// One thing that hangs on a stem, as Body.make lays it down.
 fn hung() -> shade.Piece {
-    shade.piece("hung", [], shade.Glsl"""
+    let p = shade.piece("hung", [], shade.Glsl"""
         layout(location = 0) in vec4 o_place;
         layout(location = 1) in vec4 o_toward;
         layout(location = 2) in vec4 o_face;
         layout(location = 3) in vec4 o_off;
         layout(location = 4) in vec4 o_more;
+        /*~rots*/
         """)
+    if rot.ON { return taught(move p, [], [("rots", "layout(location = 5) in vec4 o_rot; layout(location = 6) in vec4 o_loose; layout(location = 7) in vec4 o_turn; const int WING = ${rot.WING.to_i32()}, FUR = ${rot.FUR.to_i32()}, SAIL = ${rot.SAIL.to_i32()}; float winged_, ahead_, stout_, creased, full_ = 0.0, across_ = 0.0;")]) }
+    p
 }
 
 // What its parts do, since text inside would travel to the card:
@@ -27,9 +30,12 @@ fn hung() -> shade.Piece {
 // below 0 the round lobes of an oak. Between its veins a leaf swells a little, along the middle it is folded, and its edge waves.
 // `main` sets all of these by age. A bud rides on the tip of its stem until the tip has arrived, a young leaf stands along the stem rolled up from both sides like a
 // scroll, and a leaflet turns with its frond while that unrolls.
+// Where rot is known, `loose`, `dries`, `lies` and `rots` go in. What is loose leaves its stem for `o_loose`, and neither wind nor finger reaches it any more. What
+// dries rolls up, bends and shrinks. A sail hangs by its own weight, comes out crumpled, and hides a little from a finger. A petal that has come off lies flat, however wide its flower stood open.
+// `news`, `arm`, `cap`, `hoop` and `turns` go in as well. body/turning.blood has them: they form what an organ turns into.
 /// Everything that hangs on a stem. All of it is one sheet that is rolled up, bent and opened, and what it is only says how far.
 fn organ() -> shade.Piece {
-    shade.piece("organ", [spine(), hung()], shade.Glsl"""
+    let p = shade.piece("organ", [spine(), hung()], shade.Glsl"""
         const int LEAF = 8, PETAL = 9, BUD = 10, HEART = 13, THREAD = 15, STAR = 16, CAP = 17, STALK = 32, LEAFLET = 33, LITTER = 34, GRASS = 35;
         const float PI = 3.14159265;
         int kind;
@@ -48,6 +54,7 @@ fn organ() -> shade.Piece {
           vec2 q = arc(y);
           return toward * (q.x - sin(a) * sin(turn) * r) + face * (q.y + cos(a) * sin(turn) * r) + over * cos(turn) * r;
         }
+        /*~news*/
 
         float petal(float v) {
           float high = kind == PETAL ? 0.62 : 0.55, x = v < high ? 1.0 - v / high : (v - high) / (1.0 - high);
@@ -57,20 +64,23 @@ fn organ() -> shade.Piece {
 
         vec3 sheet(vec2 uv) {
           float u = uv.x, v = uv.y, w = abs(u), turn = u * PI;
+          /*~fur*/
           if (kind == STALK) {
             vec3 a = s_along * length(o_off.xyz) * 0.45, b = o_off.xyz * size, m = a * size;
             vec3 to = normalize(mix(m, b - m, v)), n = normalize(cross(to, face));
             return 2.0 * v * (1.0 - v) * m + v * v * b + (n * cos(turn) + cross(to, n) * sin(turn)) * wide * (1.15 - 0.4 * v);
           }
-          if (kind == THREAD) return size * tube(turn, v, 0.016 * (1.0 - 0.75 * v)) + face * sin(v * 9.0 + seed * 40.0) * size * 0.03 * v;
+          /*~arm*/
+          if (kind == THREAD) return /*~armed*/(size * tube(turn, v, 0.016 * (1.0 - 0.75 * v)) + face * sin(v * 9.0 + seed * 40.0) * size * 0.03 * v);
           if (kind == HEART) {
             float tip = form > 0.5 ? smoothstep(0.86, 0.90, v) * 0.075 : smoothstep(0.66, 0.70, v) * 0.065;
-            return size * tube(turn, v, (0.022 + tip) * sqrt(max(1.0 - v * v * v * v * v * v, 0.0)));
+            return /*~armed*/(size * tube(turn, v, (0.022 + tip) * sqrt(max(1.0 - v * v * v * v * v * v, 0.0))));
           }
           if (kind == CAP) {
             float a = clamp((v - 0.6) / 0.4, 0.0, 1.0) * PI * 0.5, out_ = mix(0.13, 0.40 + 0.12 * seed, open_);
             float r = v < 0.45 ? 0.055 + 0.03 * (1.0 - v) : v < 0.6 ? mix(0.08, out_, (v - 0.45) / 0.15) : out_ * cos(a);
             float high = v < 0.45 ? v / 0.45 * 0.9 : 0.9 - 0.10 * open_ * smoothstep(0.45, 0.6, v) + mix(0.36, 0.20, open_) * sin(a);
+            /*~cap*/
             return size * (toward * high + (over * cos(turn) + face * sin(turn)) * r);
           }
           if (kind == GRASS) { vec2 q = arc(v); return size * (toward * q.x + face * q.y + over * u * 0.034 * (1.0 - v * v) * (0.6 + 0.4 * smoothstep(0.0, 0.3, v))); }
@@ -97,15 +107,18 @@ fn organ() -> shade.Piece {
             p.x *= mix(0.45, 1.0, open_);
             lift = 0.22 * p.x + w * (1.0 - w) * 0.05 * (0.5 - 0.5 * cos(v * PI * 10.0)) + w * w * w * (form < 0.0 ? 0.02 : 0.045) * sin(v * 14.0 + seed * 30.0 + u);
             p.x *= sign(u);
+            /*~wing*/
           } else {
-            p = vec2(petal(v) * u, v);
+            p = vec2(petal(v) * u/*~broad*/, v);
             float ruffle = w * w * open_ * smoothstep(0.1, 0.7, v);
             lift = -(0.045 * ruffle * sin(v * 13.0 + seed * 50.0 + u * 2.0) + 0.018 * ruffle * sin(v * 26.0 + seed * 90.0) - 0.05 * exp(-w * w * 30.0) * v * (1.0 - v));
+            /*~sails*/
           }
           float a = p.x * roll;
           p.x = sin(a) / roll;
           lift += (1.0 - cos(a)) / roll * (leafy ? 1.0 : -1.0);
           float slant = bend.x + bend.y * p.y;
+          /*~hoop*/
           vec2 q = arc(p.y) + vec2(-sin(slant), cos(slant)) * lift;
           vec3 at = toward * q.x + face * q.y + over * p.x;
           if (twist != 0.0) {
@@ -126,6 +139,7 @@ fn organ() -> shade.Piece {
           float life = clamp((time.x - o_place.z) / o_place.w, 0.0, 1.0), full = o_toward.w;
           vec3 passed = passed_at(axis, o_place.y, 0.0);
           Spot s = spot(axis, min(o_place.y, tip_of(axis)), passed);
+          /*~loose*/
           s_along = s.along;
           toward = o_toward.xyz;
           face = o_face.xyz;
@@ -171,24 +185,78 @@ fn organ() -> shade.Piece {
           } else if (kind == HEART) {
             bend = form > 0.5 ? vec2(0.05, 1.5 * open_) : vec2(0.10, 1.75 * open_);
           }
+          /*~dries*/
           face = normalize(face - toward * dot(toward, face));
           over = cross(toward, face);
           float e = 0.02;
           vec3 at = sheet(uv);
           vec3 du = (sheet(uv + vec2(e, 0.0)) - sheet(uv - vec2(e, 0.0))), dv = sheet(vec2(uv.x, min(uv.y + e, 1.0))) - sheet(vec2(uv.x, max(uv.y - e, 0.0)));
           vec3 n = cross(du, dv);
-          if (kind == THREAD || kind == HEART || kind == CAP) n = -n;
+          if (kind == THREAD || kind == HEART || kind == CAP/*~round*/) n = -n;
           s_normal = dot(n, n) > 1e-18 ? normalize(n) : face;
           s_along = normalize(dv + toward * 1e-6);
           at += foot;
           passed -= way;
+          /*~still*/
           if (leafy && kind != LITTER) at = moved(at, 0.25 * uv.y * uv.y * size, passed);
           else if (kind == GRASS) at = moved(at, 0.4 * uv.y * uv.y * size, passed);
+          /*~lies*/
           s_skin = kind == STALK ? vec4(o_place.y + way, uv.x * 0.5 + 0.5, wide, 0.0) : vec4(uv.y * size, uv.x, uv.y, length(du) / (2.0 * e));
+          /*~skin*/
           float shut = mix(1.0, o_more.y, smoothstep(0.1, 0.8, time.x));
           s_life = vec4(time.x - o_place.z, open_, shut * (kind == LEAF || kind == STALK ? 1.0 : mix(0.55, 1.0, uv.y)), kind == STALK ? 0.0 : 1.0);
+          /*~rots*/
           s_who = vec2(kind == STALK ? 1.0 : kind == LEAFLET ? 8.0 : kind == LITTER ? 14.0 : kind == GRASS ? 12.0 : float(kind), kind == STALK ? float(axis) : seed);
           show_(at, passed, life > 0.0);
         }
         """)
+    if rot.ON { return taught(move p, [], [
+            ("fur", fur()),
+            ("wing", wing()),
+            ("loose", "if (kind == WING) leafy = true; s.at = mix(s.at, o_loose.xyz, o_loose.w); if (kind == STALK) s.along = normalize(mix(s.along, normalize(o_off.xyz), o_loose.w));"),
+            ("news", news()),
+            ("arm", "arm_uv = vec2(turn, v); if (kind == ARM) return arm_at(turn, v);"),
+            ("armed", "armed"),
+            ("broad", " * (1.0 + 0.35 * bell_)"),
+            ("cap", "if (bell_ > 0.0) capped(v, a, r, high);"),
+            ("hoop", "if (bell_ > 0.0) return hooped(p, lift) * size;"),
+            ("dries", """
+            if (kind == LEAFLET && o_loose.w > 0.0) { toward = normalize(mix(toward, o_toward.xyz, o_loose.w)); face = mix(face, o_face.xyz, o_loose.w); }
+            if (kind == PETAL || kind == STAR || kind == BUD) bend.x *= 1.0 - o_loose.w;
+            if (kind == SAIL) {
+              float shy = min(pressed(foot, 0.30).y, 1.0), slow = 0.5 + 0.5 * sin(ticks(medium_of(passed)) * 1.1 + form * 1.3 + 0.5 * seed);
+              if (medium_of(passed) == PIXEL) slow = floor(slow * 2.0 + 0.5) * 0.5;
+              slow = mix(0.5, slow, min(stir_(), 1.0));
+              open_ = smoothstep(0.42, 1.0, life) * (1.0 - 0.55 * shy);
+              toward = normalize(toward - vec3(0.0, 1.1, 0.0));
+              creased = 1.0 - smoothstep(0.45, 0.96, life);
+              size = full * mix(0.24, 1.0, smoothstep(0.1, 0.95, life));
+              roll = mix(7.0, 1.1, open_);
+              bend = vec2(mix(0.04, 0.34 - 0.20 * form + 0.12 * (seed - 0.5) + 0.07 * slow, open_), mix(0.2, 0.95 - 0.70 * form + 0.20 * (fract(seed * 7.0) - 0.5) - 0.16 * slow, open_));
+              twist = 0.25 * (seed - 0.5) * open_;
+            }
+            float dry_ = o_more.z * smoothstep(0.0, 0.3 * max(dyes[0].w, 0.01), time.z - o_rot.x);
+            if (dry_ > 0.0) {
+              full_ = size; over = cross(toward, normalize(face - toward * dot(toward, face)));
+              across_ = leafy ? length(sheet(uv + vec2(0.02, 0.0)) - sheet(uv - vec2(0.02, 0.0))) / 0.04 : 0.0;
+              roll += dry_ * (leafy ? 4.0 + 3.0 * seed : 2.5); bend.y += dry_ * (kind == GRASS ? 1.4 : 1.6 * seed - 0.5); twist += dry_ * (seed - 0.5) * 1.8; size *= kind == STALK ? 1.0 : 1.0 - 0.18 * dry_; wide *= 1.0 - 0.5 * dry_;
+            }
+            /*~moth*/
+            if (o_turn.y > 0.0 || kind == ARM) turns(s, passed, full, life, foot);
+            """),
+            ("sails", """
+            if (kind == SAIL) {
+              float edge = 1.0 - 0.10 * (0.5 + 0.5 * cos(u * 9.0 + seed * 20.0)) * smoothstep(0.7, 1.0, v);
+              p = vec2(u * (0.045 + 0.36 * smoothstep(0.05, 0.85, v)) * sqrt(max(1.0 - v * v * v * v, 0.0)) * (1.0 - 0.45 * smoothstep(0.62, 1.0, v)) * mix(0.35, 1.0, open_), v * edge);
+              lift = 0.030 * w * w * sin(v * 11.0 + seed * 50.0 + u * 2.0) * v + creased * v * (0.050 * sin(v * 29.0 + u * 7.0 + seed * 20.0) + 0.060 * sin(v * 15.0 - u * 12.0 + seed * 50.0));
+            }
+            """),
+            ("still", "vec3 still = at; if (time.w <= 0.0) slack_ = slacks(o_rot);"),
+            ("skin", "if (across_ > 0.0) { s_skin.x = uv.y * full_; s_skin.w = across_; }"),
+            ("moth", moth()),
+            ("round", " || kind == ARM"),
+            ("lies", "if (max(o_loose.w, o_turn.y) > 0.0) at = mix(at, still, max(o_loose.w, o_turn.y));"),
+            ("rots", "s_rot = rot_of(o_rot, o_more.w > 0.0 ? o_more.w * (1.0 - uv.y) : -o_more.w * uv.y); if (o_turn.y > 0.0) s_rot = vec4(s_rot.x, 1.0, 0.0, o_turn.y); if (kind == WING) { kind = LEAF; s_rot.z = 0.5; }"),
+        ]) }
+    p
 }

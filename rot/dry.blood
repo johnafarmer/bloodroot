@@ -1,0 +1,68 @@
+// In leaf again. A plant that the rain forgot dies from its tips. Flowers dry as they stand, leaves are eaten down to lace, and they let go one after the other, a few at a time.
+// The stems stay up, thin and pale. Then what was dropped closes like wings, gets up, and sits down where leaves hung.
+//
+// It is the plainest way there is, so it is the one to copy. SHAPE.md says how.
+namespace rot
+
+pub fn dry(p: growth.Plant, why: Cause) -> Rot {
+    let r = Rot.of(p)
+    let c = growth.Chance.of(why.seed ^ 5077)
+    r.dyes = [[0.82, 0.73, 0.52], [0.62, 0.50, 0.37], [0.92, 0.87, 0.74], [0.93, 0.94, 0.86]]
+    r.edge = [1.0, 0.70, 0.22, 1.0]
+
+    // A leaf hangs its head soon, and then it hangs still until it lets go.
+    r.withers = 0.4
+
+    // The stump caves in a little. This comes first, because everything else lies down on what is left of it.
+    r.cave(p, 0.45, 0.55, 0.35, c.between(0.0, 50.0))
+    for i in 0..r.caves.len() {
+        let far = std.f32.hypot(p.hull.places[i][0], p.hull.places[i][2])
+        r.caves[i].decay = Decay { taken: 0.15 + 0.3 * growth.noise(growth.scale(growth.three(p.hull.places[i]), 5.0)) + 0.1 * far, wet: 0.0, eaten: 0.0, held: NEVER }
+    }
+
+    // Stems: from the tips inward, the thin ones before the woody ones.
+    let turn = inward(p, why)
+    for k in 0..p.samples.len() {
+        let hard = woody_stem(p.samples[k].radius)
+        // Where it begins, even wood is taken at once.
+        r.limbs[k].decay = Decay { taken: 0.05 + 0.40 * turn[k] + 0.08 * hard * std.num.min(4.0 * turn[k], 1.0), wet: 0.0, eaten: 0.0, held: NEVER }
+        r.limbs[k].left = 0.55 + 0.3 * hard
+    }
+    for i in 0..p.axes.len() {
+        let a = p.axes[i]
+        // The dead pole has stood through worse.
+        if a.kind == growth.WOOD { continue }
+        let hard = woody_stem(p.samples[a.first.to_u64()].radius)
+        // It stands on, thin and dry. Only fronds go down, and a few of the thinnest snap.
+        let snaps = a.curl > 0.5 || c.part() > 0.75 + hard
+        r.slump(p, i.to_u32(), Slump { keeps: if snaps { c.between(0.1, 0.5) } else { 1.0 }, limp: 30.0, yields: 0.40 + 0.30 * c.part(), takes: 0.14 })
+    }
+
+    // Flowers let go one after the other, and then the leaves, a few at a time and with a rest between.
+    let line = queue(p, turn, why.grown)
+    for i in 0..p.organs.len() {
+        let o = p.organs[i]
+        let own = luck(o, why.seed)
+        let taken = 0.03 + 0.32 * between(p, turn, o.axis, o.sap) + 0.10 * woody(o.kind) * own.part()
+        r.falls[i].decay = Decay { taken, wet: 0.0, eaten: own.between(1.8, 4.0) * std.num.min(0.35 + woody(o.kind), 1.0), held: NEVER }
+        r.falls[i].runs = 0.07
+        // A petal dries as it is, and a leaf rolls up.
+        r.falls[i].curls = own.between(0.8, 2.0) * std.num.min(woody(o.kind) + 0.05, 0.3)
+        // Grass, moss and old litter stand on the soil already and die where they are. A mushroom topples.
+        if r.organ_seats[i] != growth.NONE && o.kind != growth.CAP { continue }
+        r.falls[i].wilts = own.between(0.3, 0.8)
+        // The green outside of a flower goes after its petals.
+        let goes = if o.kind == growth.BUD { 0.30 + 0.20 * flushes(line[i], 6.0) } else if woody(o.kind) < 0.3 { 0.27 + 0.20 * flushes(line[i], 6.0) } else { 0.22 + 0.36 * flushes(line[i], 10.0) }
+        r.drop(p, i, std.num.max(goes, taken + 0.10) + 0.012 * own.part(), 0.16)
+    }
+
+    // A field dies from a few places at once, or from where it was touched.
+    r.blight = Blight { spread: 0.40, ragged: 0.16, wet: 0.0, eaten: 1.4, yields: 0.16, takes: 0.14, ..r.blight }
+    if why.from is .Some(from) { r.blight.starts[0] = [from.at[0], from.at[2], 0.04] } else {
+        for i in 0..3 { r.blight.starts[i] = [c.between(-2.5, 2.5), c.between(-2.5, 2.5), 0.06 + 0.08 * i.to_f32()] }
+    }
+
+    // What was dropped closes like wings and gets up.
+    r.moths(p, why, mut c, 0.43, 0.80, 0.16)
+    r
+}

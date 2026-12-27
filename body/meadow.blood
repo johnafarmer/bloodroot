@@ -165,7 +165,7 @@ fn Body.net_of(b: Body, all: Sort, what: u32, far: f32, sun: bool) -> u64 {
     let sizes: (f32, f32, f32) = match what {
         GRASS => (all.tall, all.wide * faces(far), far),
         SEEDS => (0.0324, 0.0111, top),
-        PETALS => (0.0352 * swells, all.wide * swells, top),
+        PETALS => (0.0352 * swells * (if rot.ON { b.after.swells } else { 1.0 }), all.wide * swells, top),
         HEARTS => (0.017 * swells, 0.0, top),
         _ => (all.tall, 0.0175 * faces(far), far),
     }
@@ -230,7 +230,7 @@ fn Body.patches(b: Body, mut list: stage.List, program: u32, sun: bool, falls: [
     for kind: u64 in 0..3 {
         if kind == 2 && b.grown < 0.4 { break }
         let stand = b.meadow.stands[kind]
-        let more = if kind == 0 { 0.0 } else { HEADS }
+        let more = if kind == 0 { 0.0 } else { HEADS } + (if rot.ON && kind == 2 { b.after.rises } else { 0.0 })
         // Every sort that can be seen: its number, how far off it is, and how many of its bunches are wanted.
         let near: Vec<(u64, f32, u32)> = []
         for i in 0..stand.patches.len() {

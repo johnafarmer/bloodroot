@@ -1,0 +1,57 @@
+// What happens to an air while the plant in it dies. The place stays the same: only its color, its leaves and its lights go. Each medium loses them in its own way, and
+// each has words for it here, which `withers` puts into its text where rot is known. `push[8].w` is the moment of the death.
+namespace view
+
+/// Lets an air go on after something it already says: each line is a piece of its text and what comes right behind it. The text of the green files has nothing in it for this.
+fn withers(move p: shade.Piece, move needs: Vec<shade.Piece>, lines: [(str, str)]) -> shade.Piece {
+    for need in move needs { p.needs.push(need) }
+    for line in lines {
+        // An air whose text has changed would stay alive here, and nobody would know why.
+        assert p.text.contains(line.0)
+        p.text = p.text.replace(line.0, "${line.0} ${line.1}")
+    }
+    p
+}
+
+// Notes on its text, which travels to the card without them:
+// - `ash`: The grey a color leaves behind. By night it is the blue of slate, by day that of a pearl.
+// - `cold`: The air is as cold as it gets by the middle of a death, just when the light of the plant has gone over to its moon.
+// - `few`: Pixel art has fewer and fewer colors, and each square gives up its own at its own moment. Four are left, and the moon.
+fn cold() -> shade.Piece {
+    shade.piece("cold", [chances()], shade.Glsl"""
+        float grey_(vec3 c) { return dot(c, vec3(0.30, 0.59, 0.11)); }
+        vec3 ash(vec3 c) { return grey_(c) * mix(vec3(0.985, 0.985, 1.045), vec3(0.86, 0.96, 1.20), push[3].z) + vec3(0.010, 0.004, 0.018) * push[3].z; }
+        vec3 cold(vec3 c) { return mix(c, ash(c), 0.90 * smoothstep(0.0, 0.5, push[8].w)); }
+        const vec3 LEFT[4] = vec3[4](vec3(0.063, 0.055, 0.098), vec3(0.129, 0.122, 0.188), vec3(0.259, 0.263, 0.345), vec3(0.525, 0.545, 0.569));
+        const vec3 PALE[4] = vec3[4](vec3(0.333, 0.310, 0.408), vec3(0.541, 0.525, 0.596), vec3(0.741, 0.733, 0.757), vec3(0.910, 0.902, 0.878));
+        vec3 few(vec3 c, float b) {
+          if (b * 0.55 + 0.03 > push[8].w) return c;
+          float g = grey_(c);
+          if (b < push[3].z) return g > 0.78 ? vec3(0.890, 0.886, 0.800) : LEFT[g > 0.42 ? 3 : g > 0.27 ? 2 : g > 0.155 ? 1 : 0];
+          return PALE[g > 0.84 ? 3 : g > 0.66 ? 2 : g > 0.46 ? 1 : 0];
+        }
+        """)
+}
+
+/// The leaves that hang into the clearing come down, and there is the sky.
+const FALLEN: str = "mass -= 0.42 * smoothstep(0.0, 0.8, push[8].w);"
+/// Mist lies down on the ground where nothing is warm.
+const MIST: str = "g = mix(g, haze, 0.62 * smoothstep(0.1, 0.9, push[8].w) * smoothstep(2.6, 7.5, f.z));"
+/// A wash dries from the places where the water stood thinnest. There the paper shows, with a tide mark round it, and the pigment that stays has lost its green.
+const DRIES: str = "float gone = smoothstep(0.0, 0.022, pool - mix(1.02, 0.47, smoothstep(0.0, 0.95, push[8].w))), tide = exp(-abs(pool - mix(1.02, 0.47, smoothstep(0.0, 0.95, push[8].w))) * 70.0) * step(0.01, push[8].w); ink = mix(ink, ash(ink) * mix(1.0, 0.92, push[3].z), 0.85 * smoothstep(0.0, 0.5, push[8].w)) * (1.0 - 0.30 * tide); if (gone > 0.0) { vec3 wet = ink; ink = mix(wet, mix(vec3(0.945, 0.930, 0.895), vec3(0.235, 0.245, 0.285), push[3].z), gone * mix(0.85, 0.55, push[3].z)); pool *= 1.0 - 0.7 * gone; }"
+/// Grass goes pale and lies down, and the wind has no more of a hold on it than before.
+const LIES: str = "size *= 1.0 - 0.30 * push[8].w;"
+const LEANS: str = "lean += vec2(cos(turn), sin(turn)) * (0.15 + 0.55 * a) * 2.2 * smoothstep(0.1, 0.9, push[8].w);"
+/// The fireflies go out, one after the other.
+const DOUSED: str = "float lasts = smoothstep(0.0, 0.06, 0.06 + 0.75 * fract(a * 7.3) - push[8].w); if (lasts <= 0.0) return;"
+/// What a drawn air is in the end, where a change of medium has covered it. On paper even the sky goes grey, where there is no wash to dry.
+const DRAWN: str = "s = withered(m, s);"
+/// The same for what no change has covered yet: what was added in full color goes, and what is left of it comes.
+const LAST: str = "if (open_ > 0.0 && int(push[4].w) > 0) { vec3 s = scene(int(push[4].w), p); c += (withered(int(push[4].w), s) - s) * open_; }"
+const PEN: str = "color.rgb = mix(color.rgb, vec3(0.92, 0.95, 1.12) * grey_(color.rgb), 0.85 * smoothstep(0.0, 0.5, push[8].w));"
+/// `scene` is asked first and this after it, since only a whole color can be told what it is like.
+fn withered() -> shade.Piece {
+    shade.piece("withered", [cold(), squares()], shade.Glsl"""
+        vec3 withered(int m, vec3 c) { return m == 2 ? few(c, bayer(gl_FragCoord.xy)) : m == 1 ? mix(c, ash(c), 0.72 * smoothstep(0.0, 0.5, push[8].w)) : c; }
+        """)
+}

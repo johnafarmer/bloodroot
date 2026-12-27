@@ -15,9 +15,10 @@ namespace medium
 fn surface(shape: u32) -> shade.Piece {
     let crumbles = shape == body.HULL
     let meadow = shape == body.FIELD
-    shade.piece("surface", [body.frame(), body.surface_in(), place(), seam(), living(), storybook(), pixel()], shade.Glsl"""
+    let p = shade.piece("surface", [body.frame(), body.surface_in(), place(), seam(), living(), storybook(), pixel()], shade.Glsl"""
         layout(location = 0) out vec4 look;
         layout(location = 1) out vec4 about;
+        /*~behind*/
 
         vec3 painted(int medium, Place p, Seam s) {
           if (medium == STORYBOOK) return storybook(p, s.fresh);
@@ -32,6 +33,7 @@ fn surface(shape: u32) -> shade.Piece {
           Seam s = seam_at(s_passed, max(p.rib, p.vein), rough);
           if ($meadow && s.now == PIXEL && (p.kind != GROUND || p.own != 0.5) && (p.kind != BLADE || dot(s_at.xz, s_at.xz) > 0.16)) discard;
           float solid = 1.0;
+          /*~bare*/
           if (earth) {
             float left = clamp((s_at.y + 0.064) / 0.075, 0.0, 1.0);
             left *= left;
@@ -66,9 +68,33 @@ fn surface(shape: u32) -> shade.Piece {
           }
           look = vec4(c, 1.0) * ($meadow && s.now == LIVING ? clear_() : solid);
           float who = axis_(p.kind) ? 0.06 + 0.10 * p.own : p.kind == MOSS ? 0.18 : (p.kind == GROUND && !p.litter) || p.kind == BLADE ? 0.22 : p.wide < 0.8 * cell() ? (p.kind == LEAF ? 0.20 : 0.22) : 0.25 + 0.75 * p.own;
+          /*~one*/
           about = vec4(who, work, s.now == STORYBOOK ? max(pen(p), $meadow ? 0.0079 : 0.0) : 0.0, s.now == PIXEL ? (massed(p) >= 0.5 ? 0.7 : 1.0) : 0.0) * solid;
+          /*~clear*/
         }
         """)
+    // A clear skin in living tissue covers twice as much as it shines, or a light page would swallow it.
+    // In a meadow nothing is painted twice, so a bell there is as light as if one saw through it, and hides what stands behind.
+    let whole = if meadow { "if (glass(p) > 0.0) left_ = 1.0;" } else { "" }
+    let bare = if shape == body.MOSS { "float left_ = 1.0; /*~whole*/" } else { shade.Glsl"""
+            if (s_rot.z > 0.0 && (s.now == STORYBOOK ? storybook_bare(p) : s.now == PIXEL ? pixel_bare(p) : living_bare(p))) discard;
+            if (s.now == LIVING) solid = lace_left(p);
+            inside(p);
+            // Grass that crosses what lives after it would be all pen in a storybook, and the heart of a dead flower a speck. Only the lowest part of a blade stays before it.
+            if ($meadow && time.w <= 0.0 && dyes[2].w > 0.0 && wind.w <= 0.0 && (p.kind == HEART || s.now == STORYBOOK && p.kind != GROUND && p.at.y > 0.12) && texelFetch(t8_behind, ivec2(gl_FragCoord.xy), 0).a > 0.15) discard;
+            float left_ = s.now == STORYBOOK ? storybook_left(p) : s.now == PIXEL ? (pixel_clear(p) ? 0.0 : 1.0) : living_left(p);
+            /*~whole*/
+            if (wind.w > 0.0 && (wind.w > 1.5) != (left_ < 1.0)) discard;
+            if (wind.w > 1.5) { look = s.now == LIVING && p.kind != SAIL ? vec4(living_glow(p), 0.0) : vec4(0.0); about = vec4(0.0); return; }
+            """ }
+    if rot.ON { return body.taught(move p, [], [
+            ("one", "if (glass(p) > 0.5) who = 0.25;"),
+            ("behind", "uniform sampler2D t8_behind;"),
+            ("bare", bare),
+            ("whole", whole),
+            ("clear", "if (s.now == STORYBOOK && glass(p) > 0.5) about.z = max(0.4 * about.z, 0.008); if (left_ < 1.0) { vec4 through_ = texelFetch(t8_behind, ivec2(gl_FragCoord.xy), 0) * (1.0 - left_); if (s.now == PIXEL) { if (through_.a > 0.5) look = vec4(through_.rgb / through_.a, 1.0); else look.rgb = glass_(); } else { look = look * left_ + through_; if (s.now == LIVING && p.kind != SAIL && clear_as(p) > 0.0) look.a = max(look.a, min(2.0 * look.r, 1.0)); about *= left_ + through_.a; } }"),
+        ]) }
+    p
 }
 
 /// Things that throw shade need no paint.

@@ -8,10 +8,13 @@ const chosen = () => document.querySelector('[name=medium]:checked').value, choo
 
 // The air. It draws only when the plant does, or while night falls or day breaks.
 let behind = null, moment = null, dark = window.daylight.on ? 0 : 1;
+let opened = 0;
 async function open() {
   behind = null;
-  const it = await sky(air, plant.medium);
-  while (it?.card.hands.card_making()) await new Promise((next) => setTimeout(next, 30));
+  const mine = ++opened, it = await sky(air, plant.medium), gone = () => mine !== opened || it?.card.gl.isContextLost();
+  while (!gone() && it?.card.hands.card_making()) await new Promise((next) => setTimeout(next, 30));
+  // Lost while it was being made: it opens anew once the browser gives the canvas back.
+  if (gone()) return;
   behind = it;
   paint();
 }
@@ -102,6 +105,9 @@ function blow() {
   plant.wind = w;
 }
 wind.addEventListener('input', blow);
+
+// The other side lies beside this page: at /rot on a site, and as the file next to it where the pages are opened by their file names.
+if (/(?<!\/index)\.html$/.test(location.pathname)) $('other').href = 'blood-rot.html';
 
 blow(); fit(); say(); open();
 plant.play(); state();

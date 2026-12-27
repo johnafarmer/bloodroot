@@ -8,13 +8,14 @@ fn whole() -> shade.Piece {
 
 // Notes on its text, which travels to the card without them:
 // - What a seam does close by, in the medium that does it: ink that runs, and light that spills.
+// - Where nothing grows nothing is drawn, but for squares that swim above a meadow.
 // - A thin veil of paper is left round the drawing, so that its lines hold on a dark page and nobody sees it on a light one. A wash of soil has none, or its rim would be light.
 // - Bright places spill over a little, and so does the light of a seam.
 // - It adds to a page without covering it.
 // - `mine`: How much of a point is storybook, by the ink it carries. The rest is living. What lies behind has a night of its own, so nothing here darkens it.
 /// The finished picture. Its color is multiplied by how solid it is, so a page shows through where nothing grows.
 fn finish() -> shade.Piece {
-    shade.piece("finish", [body.frame(), grid(), finds(), page(), lines(), night()], shade.Glsl"""
+    let p = shade.piece("finish", [body.frame(), grid(), finds(), page(), lines(), night()], shade.Glsl"""
         uniform sampler2D t3_cells;
         out vec4 color;
 
@@ -22,7 +23,7 @@ fn finish() -> shade.Piece {
           vec2 point = gl_FragCoord.xy, uv = point / screen_.xy;
           vec4 round_ = textureLod(t1_about, uv, 4.5), glow = textureLod(t0_look, uv, 4.0);
           color = vec4(0.0);
-          if (glow.a <= 0.0 && round_.y <= 0.0) return;
+          if (glow.a <= 0.0 && round_.y <= 0.0/*~over*/) return;
           float unit = max(screen_.y / 720.0, 0.6);
           vec4 c = texelFetch(t0_look, ivec2(point), 0), about = texelFetch(t1_about, ivec2(point), 0);
           float full = c.a;
@@ -38,13 +39,13 @@ fn finish() -> shade.Piece {
           if (round_.z > 0.0) {
             vec2 ink = inked(point, unit, smoothstep(0.5, 9.0, runs));
             bool earth = c.a > 0.0 && about.z < 0.004 && abs(about.x / c.a - 0.22) < 0.02;
-            if (!earth) c += vec4(PAPER, 1.0) * 0.45 * ink.y * ink.y * (1.0 - c.a) * (1.0 - smoothstep(0.0, 0.12, round_.w));
+            if (!earth) c += vec4(PAPER/*~page*/, 1.0) * 0.45 * ink.y * ink.y * (1.0 - c.a) * (1.0 - smoothstep(0.0, 0.12, round_.w));
             c = mix(c, vec4(INK, 1.0), ink.x);
           }
           if (push[0].x > 0.5) {
             vec2 square = cell_of(point);
             vec4 it = all(greaterThanEqual(square, vec2(0.0))) && all(lessThan(square, vec2(textureSize(t3_cells, 0)))) ? texelFetch(t3_cells, ivec2(square), 0) : vec4(0.0);
-            if (it.a > 0.0) { color = vec4(drawn_night(it.rgb, true), 1.0); return; }
+            if (it.a > 0.0) { color = vec4(drawn_night(/*~moon*/(it.rgb), true), 1.0); return; }
             if (about.w > 0.5 * c.a && textureLod(t0_look, uv, 2.0).a < 0.9) c = vec4(0.0);
           }
           float plain = clamp(1.0 - round_.z * 6.0 - round_.w * 6.0, 0.0, 1.0);
@@ -58,9 +59,11 @@ fn finish() -> shade.Piece {
           if (screen_.w <= 0.0) return;
           float mine = full > 0.0 ? clamp(about.z / full * 200.0, 0.0, 1.0) : round_.z > 0.0 ? 1.0 : 0.0;
           vec3 bare = color.rgb / max(color.a, 0.004);
-          color.rgb = mix(color.rgb * dusk(uv, screen_.w), drawn_night(min(bare, vec3(1.0)), false) * color.a, mine);
+          color.rgb = mix(color.rgb * /*~dusk*/(dusk(uv, screen_.w)), drawn_night(min(bare, vec3(1.0)), false) * color.a, mine);
         }
         """)
+    if rot.ON { return body.taught(move p, [moon()], [("over", " && (push[0].x <= 0.5 || blight[0].z <= 0.5)"), ("page", " * moonlit()"), ("moon", "moon_squares"), ("dusk", "greenless")]) }
+    p
 }
 
 /// What the paint has left behind.

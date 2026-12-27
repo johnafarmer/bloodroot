@@ -20,7 +20,7 @@ const PETALS_EACH: u32 = 13
 const FIRSTS: u32 = 105
 
 fn field() -> shade.Piece {
-    shade.piece("field", [frame(), runner(), blade(), bloom(), surface_out()], shade.Glsl"""
+    let p = shade.piece("field", [frame(), runner(), blade(), bloom(), surface_out()], shade.Glsl"""
         layout(location = 0) in uint o_who;
         /// The numbers of all blades, bunch after bunch.
         uniform sampler2D t3_blades;
@@ -68,6 +68,7 @@ fn field() -> shade.Piece {
           bow.y = mix(bow.y, cos(rib) - cos(edge), strip);
           tilt.x = mix(tilt.x, cos(edge), strip);
           at += (o2 * sign(u) * bow.x + n * bow.y) * half_ / round_;
+          /*~low*/
           vec3 normal_ = n * tilt.x - o2 * sign(u) * tilt.y;
           // It lets through as much light as its two halves did. Far off all of them glow.
           x = mix(x, mix(0.5, 1.0, smoothstep(4.5, 7.0, far_)), strip);
@@ -80,6 +81,7 @@ fn field() -> shade.Piece {
           s_life = vec4(max(time.x - b.birth - 0.35 * b.span * (1.0 - on), 0.0) * 2.6, g * mix(0.4, 1.0, open), mix(1.0, mix(0.1, 1.0, pow(smoothstep(-0.05, 1.05, high), 1.4)), among), mix(0.6, 1.0, x) * mix(0.7, 1.0, on));
           s_passed = passed - v * long_ * 0.5;
           s_who = vec2(12.0, b.own);
+          /*~rots*/
         }
 
         void main() {
@@ -96,16 +98,18 @@ fn field() -> shade.Piece {
           mat4 lens = push[0].x > 0.5 ? sun_lens : eye_lens;
           gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
           s_at = s_normal = s_along = s_passed = vec3(0.0); s_skin = s_life = vec4(0.0); s_who = vec2(0.0);
+          /*~none*/
           Blade b;
           if (who == $NOBODY) return;
           if (what == int($SOIL)) soil_out((float(n % $SECTORS) + s) / float($SECTORS), (float(n / $SECTORS) + v) / float($RINGS));
           else if (what == int($CRUMBS)) { if (!crumb_out(n, column, row)) return; }
           else if (what == int($RUN)) { if (!runner_out(n, s, v)) return; }
-          else if (what == int($FIRST)) { first(n, b); if (time.x <= b.birth) return; blade_out(b, u, row, true, n > 2u); }
+          else if (what == int($FIRST)) { first(n, b); if (time.x <= b.birth) return; /*~lies*/ blade_out(b, u, row, true, n > 2u); }
           else {
             bool there = what == int($GRASS) ? grass(sector, n, uint(k), lens, b) : stalk(sector, n, float(what < 3 ? $STALK_EACH : $FLOWER_EACH), b);
             // What is not born or not in the picture costs no more than this.
-            if (!there || time.x <= b.birth || push[0].x > 0.5 && length(b.foot.xz) > $SHADED || unseen(lens, vec3(b.foot.x, ground_high(b.foot.xz), b.foot.z), b.size)) return;
+            if (!there || time.x <= b.birth || push[0].x > 0.5 && length(b.foot.xz) > $SHADED || unseen(lens, vec3(b.foot.x, ground_high(b.foot.xz), b.foot.z), b.size/*~more*/)) return;
+            /*~lies*/
             if (what == int($SEEDS)) seed_out(b, uint(k), u, row);
             else if (what == int($PETALS)) petal_out(b, uint(k), u, row);
             else if (what == int($HEARTS)) heart_out(b, column, row);
@@ -114,4 +118,12 @@ fn field() -> shade.Piece {
           gl_Position = lens * vec4(s_at, 1.0);
         }
         """)
+    if rot.ON { return taught(move p, [], [
+            ("lies", "lie_down(b);"),
+            ("more", " + (rises(b.foot.xz, b.own) ? 1.5 : 0.0)"),
+            ("low", "if (time.z > 0.0) at.y = max(at.y, ground_high(at.xz) + 0.003 + 0.012 * b.own * v);"),
+            ("rots", "s_rot = rot_of(decay_on(b.foot.xz), 0.09 * (1.0 - on));"),
+            ("none", "s_rot = vec4(0.0);"),
+        ]) }
+    p
 }

@@ -1,0 +1,53 @@
+// Every way to rot there is. A new one is a file of its own and one line here: its name is what a page writes into `way`, and the first is what a page gets that names none.
+namespace rot
+
+/// Works out the death of a plant in the way that is asked for. A field is a plant without axes.
+fn choose(mut asked: Asked, p: growth.Plant, why: Cause) -> Rot {
+    if asked.is("dry") { return dry(p, why) }
+    if asked.is("drowned") { return drowned(p, why) }
+    if asked.is("husk") { return husk(p, why) }
+    if asked.is("foxfire") { return foxfire(p, why) }
+    Rot.of(p)
+}
+
+/// Goes over the names above until it comes to the one that is wanted.
+struct Asked {
+    want: u32
+    next: u32
+    /// The name of the wanted one, if a name is all that is asked for.
+    name: str
+    named: bool
+}
+
+fn Asked.is(mut a: Asked, name: str) -> bool {
+    a.next += 1
+    if a.next != a.want + 1 { return false }
+    if a.named { a.name = name.clone() }
+    !a.named
+}
+
+pub fn die(way: u32, p: growth.Plant, why: Cause) -> Rot {
+    let r = choose(mut Asked { want: way, next: 0, name: "", named: false }, p, why)
+    r.spare(p, why.grown)
+    r.movers = [i.to_u32() for i in 0..p.organs.len() if !r.only_sinks(p, i)]
+    // The last look at a grown plant, for the new life as well: how open it lies, and its organs in the order they are drawn in.
+    r.after.settle()
+    r
+}
+
+/// What was not born never dies, whatever a way says of it. A stem that has begun keeps its rot beyond its tip as well, because its last piece lies between two samples.
+fn Rot.spare(mut r: Rot, p: growth.Plant, grown: f32) {
+    for a in p.axes {
+        let first = a.first.to_u64()
+        if p.samples[first].birth <= grown { continue }
+        for k in first..first + a.count.to_u64() { r.limbs[k] = still(p.samples[k].at) }
+    }
+    for i in 0..p.organs.len() { if p.organs[i].birth > grown { r.falls[i] = hanging(p.organs[i]) } }
+}
+
+/// The name of a way by its number, and nothing past the last.
+pub fn name_of(way: u32) -> str {
+    let a = Asked { want: way, next: 0, name: "", named: true }
+    let _ = choose(mut a, growth.Plant.new(), Cause { grown: 1.0, reach: 0.0, seed: 1, from: .None })
+    a.name
+}

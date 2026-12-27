@@ -1,0 +1,37 @@
+// Helpers for the new life: where it can stand, and stems for it to stand on.
+namespace rot
+
+/// A place in what the rot has left, for something to grow on: on a fallen stem or on the soil. `soil` is how much of it comes out of the soil, 0 to 1.
+/// In a field it is anywhere near the first plant where something had grown, and its height counts from the ground.
+pub fn Rot.remains(r: Rot, p: growth.Plant, why: Cause, mut c: growth.Chance, soil: f32) -> [f32; 3] {
+    if p.axes.len() == 0 { return growth.scale(growth.ahead(c.between(0.0, std.f32.TAU)), 0.15 + std.num.min(why.reach, 3.6) * c.part()) }
+    if c.part() >= soil {
+        for _ in 0..40 {
+            let k = (c.part() * p.samples.len().to_f32()).to_u64()
+            let s = p.samples[k]
+            let at = r.limbs[k].fallen
+            // Whatever never was, or is no thicker than a thread, carries nothing. Nor does what hangs in the air.
+            if s.birth > why.grown || s.radius < 0.004 || r.limbs[k].left < 0.2 || at[1] > r.floor(p, at) + 0.08 { continue }
+            return growth.add(at, [0.0, s.radius * r.limbs[k].left * 0.6, 0.0])
+        }
+    }
+    let far: f32 = 0.0
+    for h in p.hull.places { far = std.num.max(far, std.f32.hypot(h[0], h[2])) }
+    let at = growth.scale(growth.ahead(c.between(0.0, std.f32.TAU)), far * 0.85 * std.f32.sqrt(c.part()))
+    growth.add(at, [0.0, r.floor(p, at) - 0.004, 0.0])
+}
+
+/// One stem of the new life: from `at` toward `to`, `radii` thick from its foot to its tip, coming up from `birth` and `takes` long at it. Answers its number, so that organs
+/// can hang from it.
+pub fn Rot.sprout(mut r: Rot, at: [f32; 3], to: [f32; 3], long: f32, radii: [f32], birth: f32, takes: f32) -> u32 {
+    let many = radii.len().to_u32()
+    let step = long / (many - 1).to_f32()
+    let axis = r.after.begin(SPROUT, growth.NONE, 0.0, step)
+    let way = growth.unit(to)
+    let side = growth.square(way)
+    for k in 0..many {
+        let u = k.to_f32() / (many - 1).to_f32()
+        r.after.lay(growth.Sample { at: growth.along(at, way, long * u), birth: birth + takes * u, side, radius: radii[k.to_u64()], flex: 0.02 * u, swell: 0.08, open: 1.0, lean: 0.0 })
+    }
+    axis
+}

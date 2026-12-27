@@ -1,0 +1,188 @@
+// What weight and a current do, in every way to rot: how things go down, where they come to lie, and in which order.
+namespace rot
+
+test "stems keep their length on the way, and joints hold" {
+    for subject in [growth.VINE, growth.STUMP] {
+        for seed in SEEDS {
+            let p = growth.grow(subject, seed)
+            for way in 0..ways() {
+                for grown in [0.6f32, 1.0] {
+                    let r = die(way, p, begun(grown, seed))
+                    for m in [0.2f32, 0.4, 0.6, 0.8, 1.0] {
+                        let now = r.pose(p, m).plant
+                        for i in 0..p.axes.len() {
+                            let a = p.axes[i]
+                            for k in a.first.to_u64()..(a.first + a.count - 1).to_u64() {
+                                let was = growth.length(growth.sub(p.samples[k + 1].at, p.samples[k].at))
+                                assert std.f32.abs(growth.length(growth.sub(now.samples[k + 1].at, now.samples[k].at)) - was) < 0.0005
+                            }
+                            if a.parent == growth.NONE { continue }
+                            let foot = now.samples[a.first.to_u64()].at
+                            let seat = r.axis_seats[i]
+                            if seat == growth.NONE {
+                                assert growth.length(growth.sub(foot, now.at(a.parent, a.joint).at)) < 0.0005
+                                continue
+                            }
+                            // What stands on a stump goes with the place it stands on, unless its way has torn it off.
+                            if growth.length(growth.sub(r.limbs[a.first.to_u64()].fallen, r.end_foot(p, i.to_u32()))) > 0.001 { continue }
+                            assert growth.length(growth.sub(foot, growth.add(p.samples[a.first.to_u64()].at, r.sinks(p, seat, m)))) < 0.0005
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// How deep a place lies in the ground or in a stump: the way out of it, upward or to the side.
+fn deep(r: Rot, p: growth.Plant, at: [f32; 3]) -> f32 {
+    let up = r.floor(p, at) - at[1]
+    let out = growth.unit([at[0], 0.0, at[2]])
+    for n in 0..20 {
+        let by = n.to_f32() * 0.005
+        if by >= up || r.floor(p, growth.along(at, out, by)) <= at[1] { return std.num.max(std.num.min(by, up), 0.0) }
+    }
+    up
+}
+
+test "nothing ends below the ground, nor in the stump it lies on" {
+    for subject in [growth.VINE, growth.STUMP] {
+        for seed in SEEDS {
+            let p = growth.grow(subject, seed)
+            for way in 0..ways() {
+                for grown in [0.6f32, 1.0] {
+                    let r = die(way, p, begun(grown, seed))
+                    let now = r.pose(p, 1.0).plant
+                    // The dead trunk of a stump is what the stump is made of, and its bark is no smoother than this.
+                    for a in now.axes { if a.kind != growth.WOOD { assert deep(r, p, now.samples[(a.first + a.count - 1).to_u64()].at) < 0.03 } }
+                    for i in 0..p.organs.len() {
+                        if r.falls[i].lets_go > 1.0 { continue }
+                        let o = now.organs[i]
+                        let foot = foot_of(now, o)
+                        assert foot[1] >= r.floor(p, foot)
+                        // Its tip as well, where there is a way for it to lie free.
+                        assert deep(r, p, growth.along(foot, o.toward, o.size)) < (if subject == growth.VINE { 0.02 } else { 0.08 })
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "what has landed stays, but for what the new life takes" {
+    for subject in [growth.VINE, growth.STUMP] {
+        for seed in SEEDS {
+            let p = growth.grow(subject, seed)
+            for way in 0..ways() {
+                let r = die(way, p, begun(1.0, seed))
+                let end = r.pose(p, 1.0).plant
+                // When each stem has come to rest, and all that carries it.
+                let rests: Vec<f32> = []
+                for i in 0..p.axes.len() {
+                    let a = p.axes[i]
+                    let done = if a.parent == growth.NONE { 0.0 } else { rests[a.parent.to_u64()] }
+                    if r.axis_seats[i] != growth.NONE { done = std.num.max(done, r.caves[r.axis_seats[i].to_u64()].yields + r.caves[r.axis_seats[i].to_u64()].takes) }
+                    for k in a.first.to_u64()..(a.first + a.count).to_u64() { if r.limbs[k].yields <= 1.0 { done = std.num.max(done, r.limbs[k].yields + r.limbs[k].takes) } }
+                    rests.push(done)
+                }
+                for m in [0.35f32, 0.5, 0.65, 0.8, 0.95] {
+                    let now = r.pose(p, m).plant
+                    for i in 0..p.axes.len() {
+                        if rests[i] > m { continue }
+                        for k in p.axes[i].first.to_u64()..(p.axes[i].first + p.axes[i].count).to_u64() { assert growth.length(growth.sub(now.samples[k].at, end.samples[k].at)) < 0.001 }
+                    }
+                    for i in 0..p.organs.len() {
+                        let f = r.falls[i]
+                        if f.lets_go + f.takes > m { continue }
+                        if f.given <= m {
+                            assert now.organs[i].size == 0.0
+                            continue
+                        }
+                        assert now.organs[i].size > 0.0 || f.turn.into != growth.NONE
+                        // If the place it lies on goes down later, it goes down with it.
+                        let sinks = growth.sub(r.sinks(p, f.bed, 1.0), r.sinks(p, f.bed, m))
+                        assert growth.length(growth.sub(growth.add(foot_of(now, now.organs[i]), sinks), foot_of(end, end.organs[i]))) < 0.002
+                        assert growth.length(growth.sub(now.organs[i].toward, end.organs[i].toward)) < 0.01
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "the soft falls before the woody" {
+    let told: u32 = 0
+    for subject in [growth.VINE, growth.STUMP] {
+        for seed in SEEDS {
+            let p = growth.grow(subject, seed)
+            for way in 0..ways() {
+                for grown in [0.6f32, 1.0] {
+                    let r = die(way, p, begun(grown, seed))
+                    // Flowers, then all that is harder, then stems. Leaves and buds count as one here: which of the two goes first is not held.
+                    let (sum, many) = ([0.0f32; 3], [0.0f32; 3])
+                    for i in 0..p.organs.len() {
+                        let f = r.falls[i]
+                        if f.lets_go > 1.0 || f.turn.into != growth.NONE || f.lands[1] > foot_of(p, p.organs[i])[1] { continue }
+                        let k: u64 = if woody(p.organs[i].kind) < 0.3 { 0 } else { 1 }
+                        sum[k] += f.lets_go
+                        many[k] += 1.0
+                    }
+                    for a in p.axes {
+                        let tip = (a.first + a.count - 1).to_u64()
+                        if r.limbs[tip].yields > 1.0 || r.limbs[tip].fallen[1] > p.samples[tip].at[1] - 0.1 { continue }
+                        sum[2] += r.limbs[tip].yields
+                        many[2] += 1.0
+                    }
+                    for k in 1..3 {
+                        if many[k - 1] < 3.0 || many[k] < 3.0 { continue }
+                        assert sum[k - 1] / many[k - 1] < sum[k] / many[k]
+                        told += 1
+                    }
+                }
+            }
+        }
+    }
+    assert told > 0
+}
+
+test "what is left to the card only sinks, and all others are posed as in the whole plant" {
+    let p = growth.grow(growth.STUMP, 1)
+    for way in 0..ways() {
+        let r = die(way, p, begun(1.0, 1))
+        for m in [0.3f32, 0.6, 0.9] {
+            let (all, some) = (r.pose(p, m), r.pose_movers(p, m))
+            let next: u64 = 0
+            for i in 0..p.organs.len() {
+                let (o, was) = (all.plant.organs[i], p.organs[i])
+                if next < some.who.len() && some.who[next].to_u64() == i {
+                    let q = some.plant.organs[next]
+                    assert o.off == q.off && o.toward == q.toward && o.size == q.size
+                    next += 1
+                    continue
+                }
+                let (to, yields, takes) = r.sinking(p, i)
+                let foot = growth.along(foot_of(p, was), to, sunk(m, yields, takes))
+                assert growth.length(growth.sub(foot, foot_of(all.plant, o))) < 0.0001
+                assert o.toward == was.toward && o.face == was.face && o.size == was.size && all.loose[i] == 0.0 && all.turned[i] == 0.0
+            }
+            assert next == some.who.len()
+        }
+    }
+}
+
+test "in leaf again, a leaf that has hung its head hangs still until it lets go" {
+    let p = growth.grow(growth.VINE, 1)
+    let r = die(0, p, begun(1.0, 1))
+    let many: u64 = 0
+    for m in [0.40f32, 0.45, 0.50] {
+        let (a, b) = (r.pose(p, m).plant, r.pose(p, m + 0.02).plant)
+        for i in 0..p.organs.len() {
+            let f = r.falls[i]
+            if p.organs[i].kind != growth.LEAF || m < f.decay.taken + 0.08 || m + 0.02 > f.lets_go { continue }
+            many += 1
+            assert growth.length(growth.sub(foot_of(a, a.organs[i]), foot_of(b, b.organs[i]))) < 0.002
+            assert growth.dot(a.organs[i].toward, b.organs[i].toward) > 0.9999
+        }
+    }
+    assert many > 20
+}

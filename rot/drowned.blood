@@ -1,0 +1,297 @@
+// The drowned death: there is no water, and the plant dies as if there were. From the root up it goes pale and slack, stands like weed in a slow current, and its leaves let go and
+// sink. Then the wood crusts over. Coral stands where the leaves were, with small mouths that open and close. The flowers turn over, close into bells and rise, their petals the
+// bell and their threads its arms. Where there are no such flowers, mushrooms and ferns rise in their place.
+namespace rot
+
+pub fn drowned(p: growth.Plant, why: Cause) -> Rot {
+    let r = Rot.of(p)
+    let c = growth.Chance.of(why.seed ^ 7411)
+    r.dyes = [[0.72, 0.86, 0.76], [0.58, 0.80, 0.78], [0.88, 0.46, 0.62], [0.99, 0.60, 0.44]]
+    r.edge = [0.66, 0.98, 0.94, 0.9]
+    r.current = 1.0
+
+    // The ground and the stump go pale. Only what stands out of the soil is crusted over.
+    for i in 0..r.caves.len() {
+        let h = growth.three(p.hull.places[i])
+        let wood = p.hull.skins[i][3] >= 0.0
+        let rough = growth.noise(growth.scale(h, 6.0))
+        r.caves[i].decay = Decay { taken: 0.03 + 0.25 * std.num.max(h[1], 0.0) + 0.08 * rough, wet: 1.0, eaten: 0.0, held: if wood { 0.34 + 0.20 * h[1] + 0.40 * rough } else { 0.70 + 0.5 * rough } }
+    }
+
+    // Stems, from the root up. They come upright and lean with the stream, and stay slack until the crust has them.
+    // It comes up in three floods with a rest after each, and what it does to a place is over soon, so that only a part of the plant moves at a time.
+    let turn = [growth.flush(0.0, 1.0, 3.0, v) for v in upward(p, why)]
+    for k in 0..p.samples.len() {
+        let taken = 0.03 + 0.30 * turn[k]
+        r.limbs[k].decay = Decay { taken, wet: 1.0, eaten: 0.0, held: taken + 0.24 + 0.08 * growth.noise(growth.scale(p.samples[k].at, 9.0)) }
+        r.limbs[k].yields = taken
+        r.limbs[k].takes = 0.18
+        r.limbs[k].sways = p.samples[k].flex * 1.3 + 0.01
+    }
+    for i in 0..p.axes.len() { if p.axes[i].kind != growth.WOOD && p.axes[i].curl == 0.0 { r.stand_up(p, i.to_u32(), mut c) } }
+
+    let soil: f32 = 0.0
+    for h in p.hull.places { soil = std.num.max(soil, std.f32.hypot(h[0], h[2])) }
+
+    // Leaves let go one after the other, a while after the stem has gone slack, and lie on the ground as pale skins.
+    for i in 0..p.organs.len() {
+        let o = p.organs[i]
+        let own = luck(o, why.seed)
+        let taken = 0.04 + 0.30 * between(p, turn, o.axis, o.sap)
+        r.falls[i].decay = Decay { taken, wet: 1.0, eaten: 0.0, held: NEVER }
+        r.falls[i].runs = -0.06
+        if r.organ_seats[i] != growth.NONE || flowery(o.kind) || o.kind == growth.LEAFLET { continue }
+        r.falls[i].wilts = -0.75
+        r.falls[i].curls = own.between(0.0, 0.25)
+        r.drop(p, i, taken + 0.10 + 0.08 * own.part(), 0.16)
+        // They come to rest on the soil, and none beside it, nor does a tip hang over the edge.
+        let lands = r.falls[i].lands
+        let out = std.f32.hypot(lands[0], lands[2])
+        if out < 0.5 * soil { continue }
+        let k = if out > 0.82 * soil { 0.82 * soil / out * own.between(0.75, 1.0) } else { 1.0 }
+        let at = [lands[0] * k, 0.0, lands[2] * k]
+        r.falls[i].lands = [at[0], r.floor(p, at) + 0.006 + 0.014 * own.part(), at[2]]
+        r.falls[i].toward = r.leans(p, r.falls[i].lands, growth.unit([-at[0] + own.between(-0.2, 0.2) * soil, 0.0, -at[2] + own.between(-0.2, 0.2) * soil]), o.size)
+        r.falls[i].face = growth.unit(growth.flat(r.falls[i].face, r.falls[i].toward))
+    }
+
+    // What rises.
+    r.bells(p, turn, mut c)
+    r.caps(p, mut c)
+    r.stars(p, mut c)
+
+    // A field stands and sways as one bed. A few of its flowers rise, and the others stay down as mouths.
+    r.blight = Blight { spread: 0.34, ragged: 0.14, wet: 1.0, eaten: 0.0, yields: NEVER, takes: 0.2, held: 0.34, ..r.blight }
+    if why.from is .Some(from) { r.blight.starts[0] = [from.at[0], from.at[2], 0.04] } else {
+        for i in 0..2 { r.blight.starts[i] = [c.between(-2.0, 2.0), c.between(-2.0, 2.0), 0.05 + 0.07 * i.to_f32()] }
+    }
+    r.reef(p, why, turn, mut c)
+    r
+}
+
+fn flowery(kind: u32) -> bool { kind == growth.PETAL || kind == growth.STAR || kind == growth.BUD || kind == growth.THREAD || kind == growth.HEART }
+
+/// Where a slack stem goes in the end: upright from its joint, a little over with the stream, and in soft bends. A stem that winds round a pole stays on it.
+fn Rot.stand_up(mut r: Rot, p: growth.Plant, axis: u32, mut c: growth.Chance) {
+    let a = p.axes[axis.to_u64()]
+    let first = a.first.to_u64()
+    let climbs = a.kind == growth.STEM && a.step == 0.02 && a.count > 45
+    let (one, two, three) = (c.part(), c.part(), c.part())
+    let at = r.end_foot(p, axis)
+    let (from, to) = r.end_turn(p, axis)
+    // Tendrils melt away.
+    let left: f32 = if a.kind == growth.TENDRIL { 0.0 } else { 1.4 }
+    for k in 0..a.count.to_u64() {
+        r.limbs[first + k].fallen = at
+        r.limbs[first + k].left = left
+        if climbs {
+            r.limbs[first + k].fallen = p.samples[first + k].at
+            r.limbs[first + k].yields = NEVER
+            continue
+        }
+        if k + 1 == a.count.to_u64() { break }
+        let step = growth.sub(p.samples[first + k + 1].at, p.samples[first + k].at)
+        let was = turned(growth.unit(step), from, to)
+        let u = k.to_f32() / (a.count - 1).to_f32()
+        let d = u * a.step * a.count.to_f32()
+        let lean = [0.42 * at[0] + 0.30 + 0.5 * (one - 0.5) + 0.30 * std.f32.sin(d * 9.0 + two * 6.0), 1.0, 0.42 * at[2] + 0.5 * (three - 0.4) + 0.25 * std.f32.cos(d * 8.0 + three * 6.0)]
+        at = growth.along(at, growth.unit(growth.blend(was, growth.unit(lean), 0.9 * std.f32.smoothstep(0.0, 0.4, u))), growth.length(step))
+    }
+}
+
+/// The flowers come off one after the other, from the first that the flood reached to the last.
+fn Rot.bells(mut r: Rot, p: growth.Plant, turn: [f32], mut c: growth.Chance) {
+    let all: Vec<(f32, u32)> = []
+    for i in 0..p.axes.len() {
+        let axis = i.to_u32()
+        if p.axes[i].kind != growth.STEM || petal_of(p, axis) == 0.0 { continue }
+        let when = turn[(p.axes[i].first + p.axes[i].count - 1).to_u64()]
+        all.push((when, axis))
+    }
+    all.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } }
+    let many = std.num.max(all.len(), 2).to_f32() - 1.0
+    for n in 0..all.len() { r.unfasten(p, all[n].1, std.num.max(0.12 + 0.50 * n.to_f32() / many, 0.05 + 0.30 * all[n].0), mut c) }
+}
+
+/// A flower at the end of a stem comes off as one thing: it turns its face down, closes into a bell and rises. `at` is when it begins to turn.
+fn Rot.unfasten(mut r: Rot, p: growth.Plant, axis: u32, at: f32, mut c: growth.Chance) {
+    let a = p.axes[axis.to_u64()]
+    let parts = [i for i in 0..p.organs.len() if p.organs[i].axis == axis && flowery(p.organs[i].kind)]
+    let looks = p.organs[parts[0]].toward
+    let size = petal_of(p, axis)
+    let down = growth.unit([c.between(-0.2, 0.2), -1.0, c.between(-0.2, 0.2)])
+    let top = r.limbs[(a.first + a.count - 1).to_u64()].fallen
+    let away = growth.ahead(std.f32.atan2(top[2], top[0]) + c.between(-0.6, 0.6))
+    let up = c.between(0.25, 0.60)
+    let middle = growth.add(growth.along(top, away, c.between(0.10, 0.34)), [0.0, up, 0.0])
+    let beat = c.part()
+    for n in 0..parts.len() {
+        let i = parts[n]
+        let o = p.organs[i]
+        r.falls[i].decay.held = at
+        r.falls[i].lets_go = at + 0.12
+        r.falls[i].takes = 0.23
+        r.falls[i].lands = middle
+        r.falls[i].toward = down
+        r.falls[i].face = growth.unit(growth.flat(turned(o.face, looks, down), down))
+        let own = growth.Chance.of(o.seed.to_bits())
+        let new = Turn { into: BELL, at, takes: 0.16, size: size * 1.12, hood: 0.0, beat, fine: 0.0 }
+        if o.kind == growth.THREAD || o.kind == growth.HEART {
+            // Of a large flower the threads hang from the rim, and of a small white one what its heart was made of. Every so many of a ring are drawn by all three hands.
+            let rim = if o.kind == growth.HEART { size < 0.14 } else { o.form < 0.5 }
+            let long = own.part()
+            let few = n.to_u32() % (if o.kind == growth.HEART { 2 } else { 12 }) == 0
+            new.into = ARM
+            new.size = size * (if rim { 1.2 + 1.7 * long * long + (if few { 0.7 } else { 0.0 }) } else if o.kind == growth.HEART { 1.4 + 0.7 * long } else { 0.0 })
+            new.hood = if rim { size * 1.12 } else { 0.0 }
+            new.fine = if rim && few { 0.0 } else { 0.1 + 0.9 * own.part() }
+            // Fewer than half of so many threads are enough.
+            if o.kind == growth.THREAD && new.fine > 0.45 { new.size = 0.0 }
+        } else if o.kind == growth.BUD { new.size = 0.0 }
+        r.falls[i].turn = new
+    }
+}
+
+/// How long the petals of the flower at the end of a stem are.
+fn petal_of(p: growth.Plant, axis: u32) -> f32 {
+    let most: f32 = 0.0
+    for o in p.organs { if o.axis == axis && (o.kind == growth.PETAL || o.kind == growth.STAR) { most = std.num.max(most, o.size) } }
+    most
+}
+
+/// Mushrooms swim off, cap and foot.
+fn Rot.caps(mut r: Rot, p: growth.Plant, mut c: growth.Chance) {
+    let n: u32 = 0
+    for i in 0..p.organs.len() {
+        let o = p.organs[i]
+        if o.kind != growth.CAP { continue }
+        n += 1
+        let foot = foot_of(p, o)
+        // Some stay where they are, and are crusted over.
+        if n % 2 == 0 { continue }
+        let at = 0.24 + 0.03 * n.to_f32() % 0.24
+        let out = growth.ahead(std.f32.atan2(foot[2], foot[0]) + c.between(-0.9, 0.9))
+        r.falls[i].decay.held = at
+        r.falls[i].lets_go = at + 0.10
+        r.falls[i].takes = 0.42
+        r.falls[i].lands = growth.add(growth.along(foot, out, c.between(0.05, 0.30)), [0.0, 0.35 + 0.075 * n.to_f32() % 0.62 + 0.1 * c.part(), 0.0])
+        r.falls[i].toward = growth.unit([c.between(-0.25, 0.25), 1.0, c.between(-0.25, 0.25)])
+        r.falls[i].face = growth.square(r.falls[i].toward)
+        r.falls[i].turn = Turn { into: BELL, at, takes: 0.22, size: o.size * c.between(1.3, 1.8), beat: c.part(), ..SAME }
+    }
+}
+
+/// A nest of ferns tears loose whole and swims as a feather star does: its fronds are the arms.
+fn Rot.stars(mut r: Rot, p: growth.Plant, mut c: growth.Chance) {
+    // Fronds of one nest come out of one place, and follow each other.
+    let i: u64 = 0
+    let nest: u32 = 0
+    while i < p.axes.len() {
+        if p.axes[i].curl < 0.5 {
+            i += 1
+            continue
+        }
+        let foot = p.samples[p.axes[i].first.to_u64()].at
+        let end = i
+        while end < p.axes.len() && p.axes[end].curl >= 0.5 && growth.length(growth.sub(p.samples[p.axes[end].first.to_u64()].at, foot)) < 0.001 { end += 1 }
+        nest += 1
+        if nest % 2 == 1 { r.star(p, i, end, 0.20 + 0.05 * nest.to_f32(), mut c) }
+        i = end
+    }
+}
+
+fn Rot.star(mut r: Rot, p: growth.Plant, from: u64, to: u64, at: f32, mut c: growth.Chance) {
+    let foot = p.samples[p.axes[from].first.to_u64()].at
+    let out = growth.ahead(std.f32.atan2(foot[2], foot[0]))
+    let middle = growth.add(growth.along(foot, out, c.between(0.05, 0.15)), [0.0, c.between(0.75, 1.15), 0.0])
+    let turn = c.between(0.0, 6.0)
+    for i in from..to {
+        let a = p.axes[i]
+        let round_ = growth.ahead(turn + (i - from).to_f32() / (to - from).to_f32() * std.f32.TAU)
+        let place = middle
+        let bow = c.between(2.0, 2.9)
+        for k in 0..a.count.to_u64() {
+            let n = a.first.to_u64() + k
+            let u = k.to_f32() / (a.count - 1).to_f32()
+            // Low at first, then up, and rolled in at the end.
+            let tilt = -0.25 + bow * u * std.f32.sqrt(u)
+            r.limbs[n].fallen = place
+            r.limbs[n].yields = at + 0.10 * (1.0 - u)
+            r.limbs[n].takes = 0.44
+            r.limbs[n].left = 0.8
+            r.limbs[n].sways = 0.10 + 0.25 * u * u
+            r.limbs[n].decay.held = NEVER
+            place = growth.along(place, growth.around(round_, [0.0, 1.0, 0.0], tilt), a.step)
+        }
+    }
+}
+
+/// Coral on the wood, where the leaves were, and some on the ground.
+fn Rot.reef(mut r: Rot, p: growth.Plant, why: Cause, turn: [f32], mut c: growth.Chance) {
+    if p.axes.len() == 0 {
+        for _ in 0..70 {
+            let at = r.remains(p, why, mut c, 1.0)
+            r.coral(at, [0.0, 1.0, 0.0], 1.0 + 0.35 * growth.length(at), c.between(0.45, 0.74), mut c)
+        }
+        return
+    }
+    for i in 0..p.organs.len() {
+        let o = p.organs[i]
+        if o.kind != growth.LEAF || o.birth > why.grown || c.part() > 0.46 { continue }
+        let (at, s) = (r.lies(p, o.axis, o.sap), p.at(o.axis, o.sap))
+        // A thin twig carries little.
+        let holds = std.f32.smoothstep(0.002, 0.011, s.radius)
+        if holds < 0.12 { continue }
+        r.coral(at, growth.unit(o.off), c.between(0.65, 1.30) * (0.35 + 0.65 * holds), 0.46 + 0.28 * between(p, turn, o.axis, o.sap) + 0.05 * c.part(), mut c)
+    }
+    for i in 0..p.axes.len() {
+        let a = p.axes[i]
+        if a.kind != growth.WOOD || r.organ_seats.len() == 0 { continue }
+        // The trunk of a stump lies inside its hull.
+        if p.samples[a.first.to_u64()].radius > 0.15 { continue }
+        let sap = a.base + 0.05
+        while sap < a.end() {
+            let s = p.at(i.to_u32(), sap)
+            let out = growth.ahead(c.between(0.0, std.f32.TAU))
+            r.coral(growth.along(s.at, out, s.radius * 0.8), out, c.between(0.6, 1.5) * (1.15 - 0.28 * s.at[1]), std.num.min(0.44 + 0.16 * s.at[1] + 0.06 * c.part(), 0.80), mut c)
+            sap += c.between(0.045, 0.090)
+        }
+    }
+    let wide = std.num.max(p.hull.places.len(), 1).to_f32()
+    let far: f32 = 0.0
+    for h in p.hull.places { far = std.num.max(far, std.f32.hypot(h[0], h[2])) }
+    let many: u32 = if far > 0.6 { 130 } else { 32 }
+    for _ in 0..many {
+        let k = (c.part() * wide).to_u64()
+        let bare = p.hull.skins[k][3]
+        let at = growth.three(p.hull.places[k])
+        let round_ = std.f32.hypot(at[0], at[2])
+        if at[1] < -0.02 || round_ > far * 0.85 || bare < 0.0 && round_ < 0.05 { continue }
+        let out = if bare < 0.0 { [0.0f32, 1.0, 0.0] } else { growth.unit([at[0], 0.10 + 0.35 * at[1], at[2]]) }
+        r.coral(growth.along(at, out, -0.006), out, c.between(0.6, 1.5), 0.50 + 0.22 * at[1] + 0.08 * c.part(), mut c)
+    }
+}
+
+/// One small tree of coral with a mouth at the end of every finger.
+fn Rot.coral(mut r: Rot, at: [f32; 3], out: [f32; 3], size: f32, birth: f32, mut c: growth.Chance) {
+    let long = 0.115 * size
+    let thick = 0.0165 * std.f32.sqrt(size)
+    let one = growth.Shoot { kind: SPROUT, stand: at, toward: growth.unit(growth.add(out, [0.0, 0.6, 0.0])), long, many: 8, thick, thin: thick * 0.72, from: birth, until: birth + 0.13, flushes: 1.0, rise: 5.0, droop: 5.0, wander: 3.0, give: 0.0, ..growth.SHOOT }
+    let axis = r.after.shoot(mut c, one)
+    r.mouth(axis, 0.75 + 0.17 * c.part(), 0.046 * std.f32.sqrt(size), mut c)
+    for k in 0..2 {
+        if c.part() > 0.30 + 0.35 * size { continue }
+        let to = growth.unit(growth.add(growth.add(out, [0.0, 0.8, 0.0]), growth.scale(growth.ahead(c.between(0.0, std.f32.TAU)), 1.1)))
+        let two = r.after.shoot(mut c, growth.Shoot { parent: axis, joint: long * (0.35 + 0.25 * k.to_f32()), stand: [0.0, 0.0, 0.0], toward: to, long: long * 0.7, many: 6, thick: thick * 0.75, thin: thick * 0.58, from: birth + 0.05, until: birth + 0.15, ..one })
+        r.mouth(two, 0.75 + 0.17 * c.part(), 0.038 * std.f32.sqrt(size), mut c)
+    }
+}
+
+/// A ring of arms round the end of a stem of the new life.
+fn Rot.mouth(mut r: Rot, axis: u32, birth: f32, size: f32, mut c: growth.Chance) {
+    let end = r.after.axes[axis.to_u64()].end()
+    let to = r.after.heading(axis, end)
+    let one = growth.Organ { kind: ARM, axis, sap: end, birth, span: 0.07, size, toward: to, face: growth.square(to), off: [0.0, 0.0, 0.0], seed: 0.0, form: 0.0, open: 1.0 }
+    let (first, out) = (c.part(), r.after.at(axis, end).radius * 0.6)
+    r.after.whorl(mut c, one, 5, first, out, 0.0, 0.0)
+}

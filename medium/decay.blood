@@ -1,0 +1,115 @@
+// What every medium wants to know of rot before it paints. How each one paints it is in a file of its own: decay_living, decay_storybook and decay_pixel.
+//
+// Each of those answers three questions with functions of the card, and surface.blood and the medium itself ask them in the right places:
+//   NAME_bare(p)     whether nothing is left of this point, so that whatever lies behind it shows
+//   NAME_left(p)     how much of a point is there where it has gone clear, 1 for all of it. Pixel art knows no half squares and has none. Something clear never answers 1, not even
+//                    at its rim, or that rim would show through whatever is clear before it
+//   NAME_rot(p, ..)  what has become of its colors, before any light falls on them
+// A medium reads `s_rot` and `dye` and never asks which way to rot is running.
+namespace medium
+
+// Notes on its text, which travels to the card without them:
+// - `dye`: 0 to 3: what flesh turns to first, what it ends as, what is left of it (veins, bleached stems, bare wood), and the new life. As an eye sees them.
+// - `newborn`: What belongs to the new life. A `LEAF` there is a wing and a `BLADE` an empty sheath. Whatever has no paint of its own takes the last of the dyes.
+// - `soaked`: Whether a place is in water and not only moist. Then each medium has a hand of its own for it, and the crust on it is coral.
+// - `eye_ring`: How far a point of a wing is from the eye that is drawn on it. Only fore wings have one, and those are the ones that are wholly open.
+// - `edge_`: The color of the line between life and rot, and `border` how much of a point is that line. It runs ahead in the veins. What is new never lies on it.
+// - `lace_`: Whether the flesh of a point is gone. Only leaves and petals go like that, and their veins stay to the end.
+// - `lace_left`: How much of a point its flesh still covers. The edge of a hole is a point wide, and where the holes are finer than the picture they close up into something thin.
+// - `torn_`: Whether bark has torn open here.
+// - `holds`: How long the flesh of a point lasts: 0 for the middle between two veins, which goes first, up to 1 on a vein or a rib, which stays.
+// - `turned_`: How far the first, the second and the last of the dyes have got here, each 0 to 1. Veins are late, and roughness on the skin breaks the edge up.
+// - `rays`: The veins of a sail: long ones that fade toward its end, and faint ripples across it there, as far as the picture can hold them.
+// - `glass`: How far a wet flower or a mushroom has become the clear skin of a bell, 0 to 1. The new life takes hold of those as a whole and lays no crust on them.
+// - `clear_as`: How clear a dead place has become, 0 to 1. Bark, soil and moss never do.
+// - `inside`: Turns a place of a split skin round where one looks at it from within. The hollow of a stump is dark bare wood, and a stem that has split is dark
+//   inside, where `hollow_` is set. `lip_` is how near the edge of such a split is.
+// - `reef`: The colors of coral, for a wet way: peach, pink, bone and a little violet, out of the last two dyes. `reef_at` is which of them a place has. Each stem has one, and on
+//   the ground they lie in patches.
+// - `crust`: How much of a place the new life covers. It comes in patches that grow together.
+fn decay() -> shade.Piece {
+    shade.piece("decay", [body.frame(), body.surface_in(), place()], shade.Glsl"""
+        const int SPROUT = ${rot.SPROUT.to_i32()}, FLESH = ${rot.FLESH.to_i32()}, FUR = ${rot.FUR.to_i32()}, ARM = ${rot.ARM.to_i32()}, SAIL = ${rot.SAIL.to_i32()};
+
+        bool soaked() { return s_rot.y > 0.5; }
+        bool newborn(Place p) { return time.w > 0.0; }
+        float eye_ring(Place p) { return p.kind == LEAF && p.grown > 0.95 ? length(vec2(p.at.x * 0.45, p.at.y - 0.64)) : 1.0; }
+
+        vec3 dye(int i) { return dyes[i].rgb; }
+        bool leafy_(int kind) { return kind == LEAF || kind == BLADE || petals(kind); }
+
+        float holds(Place p) {
+          float rough = texture(t5_grain, p.skin * 3.1 + 0.21).r;
+          if (p.kind == LEAF || p.litter) {
+            // The small veins between the great ones make a net, and it lasts nearly as long as they do. Where a leaf is so small in the picture that the net would
+            // glitter, it is eaten in bites instead.
+            float long_ = max(s_skin.x / max(s_skin.z, 0.01), 0.03), net = smoothstep(0.02, 0.34, texture(t5_grain, p.skin / long_ * 1.1).a), fine = smoothstep(1.2, 3.2, long_ / 13.0 / p.point);
+            float bites = smoothstep(0.30, 0.52, textureLod(t5_grain, p.skin / long_ * 0.55 + p.own, 1.0).b) * (1.0 - smoothstep(0.5, 1.0, p.rib));
+            return clamp(1.0 - mix(bites, min(smoothstep(0.0, 0.5, p.bulge), net), fine) * (0.45 + 0.7 * mix(0.5, rough, fine)), 0.0, 1.0);
+          }
+          if (petals(p.kind)) return clamp(0.15 + 0.75 * rough + 0.5 * max(p.vein, p.rib) - 0.3 * p.at.y, 0.0, 1.0);
+          return 1.0;
+        }
+
+        bool torn_(Place p) { return s_rot.z > 0.0 && (woody(p.kind) || p.kind == MOSS && s_life.w < 0.5) && s_rot.z > 0.35 + 0.4 * texture(t5_grain, s_skin.yx * vec2(9.0, 3.0)).r; }
+
+        bool lace_(Place p) { return s_rot.z > 0.0 && (p.kind == LEAF || p.litter || petals(p.kind)) && s_rot.z * 0.94 > holds(p); }
+
+        float rays(Place p) {
+          float at = s_skin.y * 4.5, fine = clamp(1.5 - 24.0 / p.wide, 0.0, 1.0) * smoothstep(0.2, 0.9, p.grown), off = abs(fract(at + 0.5) - 0.5);
+          float ray = line_(off, 0.03, fwidth(at)) * (1.0 - 0.6 * s_skin.z), wave = s_skin.z * 9.0 + 1.6 * off * off, rung = line_(abs(fract(wave) - 0.5), 0.03, fwidth(s_skin.z) * 9.0) * smoothstep(0.45, 0.8, s_skin.z);
+          return max(ray, 0.35 * rung) * fine;
+        }
+
+        float lace_left(Place p) {
+          float left = holds(p) - s_rot.z * 0.94, wide = clamp(fwidth(left), 0.02, 0.7);
+          return s_rot.z > 0.0 && (p.kind == LEAF || p.litter || petals(p.kind)) ? clamp(left / wide + 0.5, 0.0, 1.0) : 1.0;
+        }
+
+        vec3 turned_(Place p) {
+          if (s_rot.x <= 0.0) return vec3(0.0);
+          float rough = texture(t5_grain, p.skin * 1.6 + 0.5).r, age = max(s_rot.x + 0.10 * (rough - 0.5) * smoothstep(0.0, 0.05, s_rot.x) - 0.03 * max(p.rib, p.vein), 0.0);
+          float stays = leafy_(p.kind) ? max(p.rib, p.vein * 0.7) : axis_(p.kind) ? 1.0 : 0.0;
+          return vec3(smoothstep(0.0, 0.09, age), smoothstep(0.06, 0.30, age), stays * smoothstep(0.16, 0.48, age));
+        }
+
+        float glass(Place p) { return petals(p.kind) || p.kind == THREAD || p.kind == HEART || p.kind == CAP ? s_rot.w * step(0.5, s_rot.y) : 0.0; }
+
+        bool hollow_ = false;
+        float lip_(Place p) { return axis_(p.kind) && !woody(p.kind) && s_rot.x > 0.0 ? clamp(s_skin.w, 0.0, 1.0) : 0.0; }
+
+        float clear_as(Place p) {
+          if (p.kind == SAIL) return 0.6;
+          if (hollow_) return 0.0;
+          if (dyes[2].w <= 0.0 || s_rot.x <= 0.0 || woody(p.kind) || p.kind == GROUND || p.kind == MOSS) return 0.0;
+          return dyes[2].w * smoothstep(0.05, 0.26, s_rot.x);
+        }
+
+        void inside(inout Place p) {
+          bool shell = (p.kind == WOOD || p.kind == MOSS && s_life.w < 0.5) && s_skin.z > 0.12;
+          if (dyes[2].w <= 0.0 || !(axis_(p.kind) || shell) || dot(s_normal, p.v) >= 0.0) return;
+          if (axis_(p.kind)) { p.n = -p.n; p.sun_ = -p.sun_; }
+          if (axis_(p.kind) && !shell && s_rot.z > 0.45) { hollow_ = true; p.open *= 0.12; p.lit *= 0.15; }
+          if (shell) { p.kind = WOOD; p.at = s_skin.yx; p.open *= 0.10; p.lit *= 0.25; p.bare = 0.0; }
+        }
+
+        vec3 edge_() { return vec3(starts[0].w, starts[1].w, starts[2].w); }
+        float border(Place p) {
+          if (starts[3].w <= 0.0 || p.kind == MOSS || s_rot.x < -0.06 || s_rot.x > 0.05) return 0.0;
+          float age = s_rot.x + 0.05 * (texture(t5_grain, p.skin * 1.6 + 0.5).r - 0.5) + 0.018 * max(p.rib, p.vein);
+          return starts[3].w * smoothstep(-0.012, -0.004, age) * smoothstep(0.013, 0.005, age);
+        }
+
+        vec3 reef(float own) {
+          vec3 bone = vec3(0.95, 0.89, 0.80);
+          return own < 0.30 ? dye(3) : own < 0.54 ? mix(dye(2), bone, 0.12) : own < 0.66 ? bone : own < 0.86 ? mix(dye(3), bone, 0.35) : mix(dye(2), vec3(0.58, 0.50, 0.88), 0.65);
+        }
+        float reef_at(Place p) { return axis_(p.kind) ? p.own : clamp(texture(t5_grain, s_at.xz * 0.31 + 0.13).b * 1.9 - 0.45, 0.0, 1.0); }
+
+        float crust(Place p) {
+          if (glass(p) > 0.0) return 0.0;
+          vec2 on = axis_(p.kind) ? vec2(p.at.x * 0.8, p.at.y * 1.7) : soaked() && p.field ? s_at.xz * 0.42 + 0.3 : s_at.xz * 1.3 + s_at.y * vec2(1.3, 0.8);
+          return smoothstep(0.0, 0.10, s_rot.w * (p.field && soaked() ? p.kind == BLADE ? 0.58 : 0.57 : 1.15) - 0.25 - 0.8 * texture(t5_grain, on).b);
+        }
+        """)
+}

@@ -1,0 +1,176 @@
+// The death of the plant on this canvas: which way it goes, where it was started, and the plant as it lies at the moment that is drawn.
+namespace view
+
+/// So many moments of a death are looked at to know how much room it needs.
+const LOOKS: u32 = 8
+
+struct Grave {
+    way: u32
+    moment: f32
+    from: Option<rot.Place>
+    seed: u32
+    /// The death as it was worked out last, and from what: the moment of life it began at. Below 0 there is none.
+    rot: rot.Rot
+    since: f32
+    /// The moment for which the plant lies on the card now.
+    posed: f32
+    /// The plant with its ground as both lie there, for a finger. It is worked out only once one asks.
+    found: growth.Plant
+    finds: bool
+    /// The view that holds all of the death, from the living plant to what lives after it.
+    sight: Sight
+    /// The middle and the size of all there is to see from rest to the end, for the shade of the sun.
+    middle: [f32; 3]
+    size: f32
+}
+
+fn Grave.new(seed: u32) -> Grave {
+    Grave { way: 0, moment: 0.0, from: .None, seed, rot: rot.Rot.none(), since: -1.0, posed: 0.0, found: growth.Plant.new(), finds: false, sight: Sight { middle: [0.0, 0.0, 0.0], high: 1.0, round: 1.0 }, middle: [0.0, 0.0, 0.0], size: 1.0 }
+}
+
+/// Works out the death if it is asked for and not known yet, and puts the plant where it is by now. Answers whether the new life has changed.
+fn App.bury(mut a: App, grown: f32) -> bool needs { stage.Card } {
+    let moment = a.held(a.grave.moment)
+    if moment <= 0.0 {
+        if a.grave.posed > 0.0 { a.body.revive(mut a.list, a.plant, a.grave.rot) }
+        a.grave.posed = 0.0
+        return false
+    }
+    let anew = a.grave.since != grown
+    if anew {
+        a.grave.rot = rot.die(a.grave.way, a.plant, rot.Cause { grown, reach: body.come_up(grown), seed: a.grave.seed, from: a.grave.from })
+        a.grave.since = grown
+        if a.subject == growth.FIELD { body.stand(mut a.grave.rot) }
+        a.body.dies(a.plant, a.grave.rot)
+        a.look_ahead(grown)
+    }
+    if anew || moment != a.grave.posed {
+        a.body.pose(mut a.list, a.grave.rot.pose_movers(a.plant, moment), a.grave.rot)
+        if a.grave.rot.stirs.len() > 0 { a.body.stir(mut a.list, a.grave.rot.stir(moment)) }
+        a.grave.posed = moment
+        a.grave.finds = false
+    }
+    anew
+}
+
+/// Makes it large enough for all of the new life that is there by a moment.
+fn Extent.hold(mut e: Extent, after: growth.Plant, moment: f32) {
+    for s in after.samples { if s.birth <= moment { widen(mut e.low, mut e.high, s.at, s.radius) } }
+    for o in after.organs {
+        if o.birth > moment { continue }
+        let foot = rot.foot_of(after, o)
+        widen(mut e.low, mut e.high, foot, 0.0)
+        widen(mut e.low, mut e.high, growth.along(foot, o.toward, o.size), 0.0)
+    }
+}
+
+/// How much room the plant takes from the first moment of its death to the last.
+fn App.look_ahead(mut a: App, grown: f32) {
+    if a.subject == growth.FIELD { return }
+    // A pole that is bare for the most part may stand partly outside, as it does while the plant grows.
+    let old = growth.mix(OLD, 1.0, std.f32.smoothstep(0.8, 1.0, grown))
+    let low = a.plant.low
+    let high = a.plant.low
+    let first = true
+    for k in 0..=LOOKS {
+        let moment = k.to_f32() / LOOKS.to_f32()
+        let now = a.grave.rot.pose(a.plant, moment).plant
+        let live = extent(now, grown, false)
+        let all = extent(now, grown, true)
+        for i in 0..3 {
+            live.low[i] = growth.mix(live.low[i], all.low[i], old)
+            live.high[i] = growth.mix(live.high[i], all.high[i], old)
+        }
+        if a.grave.rot.stirs.len() > 0 { live.hold(a.grave.rot.stir(moment).plant, moment) } else { live.hold(a.grave.rot.after, moment) }
+        // The hull never gets larger than it was, and from every side it is as wide as its soil.
+        for n in 0..a.plant.hull.places.len() {
+            if n % 5 != 0 { continue }
+            let c = a.grave.rot.caves[n]
+            let h = growth.three(a.plant.hull.places[n])
+            widen(mut live.low, mut live.high, growth.blend(h, c.to, rot.sunk(moment, c.yields, c.takes)), 0.03)
+        }
+        if first {
+            low = live.low
+            high = live.high
+            first = false
+        }
+        widen(mut low, mut high, live.low, 0.0)
+        widen(mut low, mut high, live.high, 0.0)
+    }
+    let half = growth.scale(growth.sub(high, low), 0.5)
+    a.grave.sight = Sight { middle: growth.blend(low, high, 0.5), high: half[1], round: std.num.max(half[0], half[2]) * CORNERS }
+    a.grave.middle = growth.blend(low, high, 0.5)
+    a.grave.size = growth.length(growth.sub(high, low)) * 0.5
+}
+
+@derive(Copy)
+struct Extent {
+    low: [f32; 3]
+    high: [f32; 3]
+}
+
+/// The box round everything that was born by `grown`, with what was there before the story or without it.
+fn extent(p: growth.Plant, grown: f32, old: bool) -> Extent {
+    let low = [-0.25f32, 0.0, -0.25]
+    let high = [0.25f32, 0.2, 0.25]
+    for i in 0..p.samples.len() {
+        let s = p.samples[i]
+        if s.birth <= grown && (old || s.birth > growth.ALWAYS) { widen(mut low, mut high, s.at, s.radius) }
+    }
+    for o in p.organs {
+        if o.birth + o.span * 0.4 > grown || o.birth <= growth.ALWAYS { continue }
+        let foot = rot.foot_of(p, o)
+        widen(mut low, mut high, foot, 0.0)
+        widen(mut low, mut high, growth.along(foot, o.toward, o.size), 0.0)
+    }
+    Extent { low, high }
+}
+
+/// How much of the way from the living plant's view to the one that holds the whole death the eye has gone. It is one slow move, and after it the eye stands still.
+fn turning(moment: f32) -> f32 { std.f32.smoothstep(0.0, 0.45, moment) }
+
+fn mixed(a: Sight, b: Sight, t: f32) -> Sight { Sight { middle: growth.blend(a.middle, b.middle, t), high: growth.mix(a.high, b.high, t), round: growth.mix(a.round, b.round, t) } }
+
+/// What there is to see at a moment of a death. It is asked for with the life that was drawn last, so the death is known by then.
+fn App.sight(a: App, grown: f32) -> Sight {
+    let alive = a.views.sight(grown)
+    let moment = a.held(a.grave.moment)
+    if moment <= 0.0 { return alive }
+    mixed(alive, a.grave.sight, turning(moment))
+}
+
+/// What the shade of the sun has to hold: its middle and its size.
+fn App.shaded(a: App) -> ([f32; 3], f32) {
+    let t = turning(a.held(a.grave.moment))
+    (growth.blend(a.views.middle, a.grave.middle, t), growth.mix(a.views.size, a.grave.size, t))
+}
+
+/// Whether a finger finds the plant as it lies, and no longer as it stood.
+fn App.lying(a: App) -> bool { rot.ON && a.grave.posed > 0.0 && a.subject != growth.FIELD }
+
+fn App.unearth(mut a: App) {
+    if a.grave.finds { return }
+    a.grave.found = a.grave.rot.pose(a.plant, a.grave.posed).plant
+    a.grave.found.hull = a.grave.rot.sunken(a.plant, a.grave.posed)
+    a.grave.finds = true
+}
+
+/// What the card has to be told of rot in this frame.
+fn App.put_rot(mut a: App) {
+    let moment = a.held(a.grave.moment)
+    let p = a.places
+    a.frame[(p.time + 2).to_u64()] = moment
+    if moment <= 0.0 {
+        // Nothing is clear in a living plant, whatever way it came back from.
+        a.frame[(p.dyes + 2 * 4 + 3).to_u64()] = 0.0
+        return
+    }
+    let b = a.grave.rot.blight
+    for i: u32 in 0..4 {
+        let k = i.to_u64()
+        let dye = a.grave.rot.dyes[k]
+        a.put(p.dyes + i * 4, [dye[0], dye[1], dye[2], if i == 2 { a.grave.rot.clear } else { a.grave.rot.withers }])
+        a.put(p.starts + i * 4, [b.starts[k][0], b.starts[k][1], b.starts[k][2], a.grave.rot.edge[k]])
+    }
+    a.put(p.blight, [b.spread, b.ragged, b.wet, b.eaten, b.yields, b.takes, b.held, a.grave.rot.current])
+}

@@ -9,7 +9,7 @@ namespace medium
 // - `bloom`: The same for a flower or a head of seeds, from its own middle.
 // - `main` looks at the ground below a square, as far down as a tuft may stand and still reach it. The nearest one is in front.
 fn tufts() -> shade.Piece {
-    shade.piece("tufts", [body.frame(), body.ground(), grid(), palette()], shade.Glsl"""
+    let p = shade.piece("tufts", [body.frame(), body.ground(), grid(), palette()], shade.Glsl"""
         uniform sampler2D t2_deep;
         uniform sampler2D t3_found;
         out vec4 color;
@@ -56,6 +56,8 @@ fn tufts() -> shade.Piece {
           return d == ivec2(1, 0) ? light - 1 : light;
         }
 
+        /*~news*/
+
         void main() {
           back = inverse(eye_lens);
           vec2 p = floor(gl_FragCoord.xy);
@@ -80,11 +82,13 @@ fn tufts() -> shade.Piece {
               if (q.w < 0.3 || q.w >= best || q.w > mine + 0.12 || rank(q.w) != much) continue;
               vec2 base = cell_of((q.xy / q.w * 0.5 + 0.5) * screen_.xy), d = p - base;
               float tall = max(floor((much == 0 ? 0.20 : 0.24) * (0.7 + 0.75 * hills(foot * 0.9 + 60.0) + 0.3 * b) * grown * scale / q.w + 0.5), 2.0);
+              /*~lies*/
               if (d.y < 0.0 || d.y > tall * 1.5 + 2.0 || abs(d.x) > tall + 3.0) continue;
               vec4 on = texelFetch(t3_found, ivec2(clamp(base, vec2(0.0), vec2(textureSize(t3_found, 0) - 1))), 0);
               if (on.y < 0.3) continue;
               vec2 off = foot - touch.xz;
               float lean = tall * (across * wind.z * (0.55 + 0.65 * sin(beat * 1.9 - dot(foot, wind.xy) * 1.3)) + sign(d.x + 0.5) * 0.5 * touch.w * exp(-dot(off, off) * 9.0));
+              /*~leans*/
               int s = fan(d, tall, b, lean);
               float drift = hills(foot * 0.42 + 9.0);
               if (grown > 0.75 && drift > 0.50 && e < (much == 0 ? 0.42 : 0.55)) {
@@ -99,14 +103,76 @@ fn tufts() -> shade.Piece {
                 else if (s < 0 && y <= 1.0 && d.x == x) s = 4;
               }
               if (s < 0) continue;
+              /*~rots*/
               int under = int(on.x * 255.0 + 0.5);
               if (s < WOODY && hills(foot * 0.24 + 70.0) < 0.38) s = max(s - 1, 2);
               best = q.w;
               c = under >= NEW && under < AIR ? NEW + clamp(int(3.0 * d.y / tall), 0, 2) : s;
             }
           }
+          /*~bells*/
           if (c < 0) discard;
           color = vec4(COLORS[c], 1.0);
         }
         """)
+    if rot.ON { return body.taught(move p, [], [
+            ("news", swum()),
+            ("leans", "if (blight[0].z > 0.5 && dead > 0.0) lean = mix(lean, tall * across * (0.62 + 0.32 * stirs() * sin(beat * 0.75 - dot(foot, wind.xy) * 0.7)), smoothstep(0.0, 0.15, dead));"),
+            ("bells", "if (blight[0].z > 0.5 && time.z > 0.0) { int bell = swimmer(p, scale, beat); if (bell >= 0) c = bell; }"),
+            ("lies", "float dead = time.z > 0.0 ? time.z - dies(foot) - 0.05 * e : -1.0; if (dead > blight[1].x) tall = max(floor(tall * (1.0 - 0.72 * smoothstep(0.0, blight[1].y, dead - blight[1].x)) + 0.5), 2.0);"),
+            ("rots", """
+            if (blight[0].z > 0.5) {
+              if (dead > 0.0 && s >= PETALS && s < STONE) s = dead < 0.12 ? s : wakes_(e) > 0.0 ? GRAVE + 20 : GRAVE + 22;
+              else if (dead > 0.0) s = GRAVE + 12 + clamp(s - 1 - (s >= WOODY ? 7 : 0), 1, 3);
+            } else {
+              if (dead > 0.04 + 0.10 * e && s >= PETALS && s < STONE) continue;
+              if (dead > 0.0 && s < WOODY) s = GRAVE + (blight[0].z > 0.5 ? 6 : 0) + clamp(dead < 0.12 ? s - 1 : dead < 0.4 ? s - 2 : s - 1, 0, 5);
+            }
+            """),
+        ]) }
+    p
+}
+
+// What its parts do, since text inside would travel to the card:
+// `stirs` is how much the wind lets a current run, and `wakes_` whether a flower that stayed down has opened its mouth by now.
+// `swimmer` is the color of a square of a bell, or -1. A bell is six to ten squares wide. Only its rim, its crown, the ribs of its petals and one light are drawn, so the meadow shows through its skin. Four or five
+// arms hang from it, one square wide, and wave by whole squares. It has three drawings: open, half and drawn together.
+/// The few bells that rise out of a meadow in pixel art, where a current runs.
+fn swum() -> str {
+    shade.Glsl"""
+        float stirs() { return min(1.5 * wind.z / (wind.z + 0.125), 1.0); }
+        float wakes_(float own) { return step(0.74 + 0.16 * own, time.z); }
+
+        int swimmer(vec2 p, float scale, float beat) {
+          int c = -1;
+          float nearest = 1000.0;
+          for (int i = 0; i < 9; ++i) {
+            vec2 key = vec2(float(i) * 7.0 + 3.0, 91.0);
+            float a = dice(key), b = dice(key + 5.7), e = dice(key.yx + 2.3), turn = (float(i) + 0.7 * a) * 2.4, far_ = 0.7 + 0.42 * float(i);
+            vec2 foot = far_ * vec2(cos(turn), sin(turn));
+            float since = time.z - max(dies(foot), 0.10 + 0.045 * float(i)) - 0.12;
+            if (since <= 0.0 || distance(foot, eye.xz) < 2.2) continue;
+            float up = smoothstep(0.0, 0.45, since), s = fract(beat * 0.30 + a * 7.3), shut = floor(3.0 * smoothstep(0.0, 0.24, s) * (1.0 - smoothstep(0.24, 0.95, s)) * stirs() + 0.5) / 3.0;
+            float sway = stirs() * sin(beat * 0.75 - far_ + a * 6.0) * 0.10;
+            vec3 at = vec3(foot.x + (sway + 0.25 * (b - 0.5)) * up, ground_high(foot) + 0.30 + (0.30 + 0.85 * e) * up + 0.03 * shut, foot.y + (sway * 0.5) * up);
+            vec4 q = eye_lens * vec4(at, 1.0);
+            if (q.w < 0.3 || q.w > nearest) continue;
+            vec2 d = p - cell_of((q.xy / q.w * 0.5 + 0.5) * screen_.xy);
+            float half_ = clamp(floor(0.21 * scale / q.w * (0.8 + 0.4 * b) * mix(0.4, 1.0, smoothstep(0.0, 0.25, since)) + 0.5), 1.0, 5.0) - (shut > 0.5 && since > 0.2 ? 1.0 : 0.0), tall = max(floor(half_ * 0.9 + 0.5 + shut), 1.0);
+            int s_ = -1;
+            if (d.y >= 0.0 && d.y <= tall) {
+              float r = floor(half_ * sqrt(max(1.0 - d.y * d.y / ((tall + 0.6) * (tall + 0.6)), 0.0)) + 0.5);
+              if (abs(d.x) <= r) {
+                bool rim = abs(d.x) >= r - 0.5 || d.y >= tall - 0.5, foot_ = d.y < 0.5;
+                s_ = foot_ ? PETALS + (mod(d.x, 2.0) < 0.5 ? 5 : 3) : rim ? PETALS + 4 : d == vec2(-floor(half_ * 0.4 + 0.5), max(tall - 2.0, 1.0)) ? PETALS + 5 : mod(d.x + 40.0, 3.0) < 0.5 || d.y > tall - 1.5 ? PETALS + 3 : -1;
+              }
+            } else if (d.y < 0.0) {
+              float down = -d.y, wave = floor(1.2 * stirs() * sin(beat * 1.5 - down * 0.55 + a * 9.0) * min(down / 4.0, 1.0) + 0.5), x = d.x - wave, gap = half_ > 3.5 ? 2.0 : max(floor(half_ * 0.7), 1.0);
+              if (abs(x) <= half_ && mod(x + 40.0, gap) < 0.5 && down < (2.0 + half_ * (1.1 + 1.3 * dice(vec2(x + 40.0, float(i))))) * smoothstep(0.05, 0.3, since)) s_ = PETALS + (down < 3.0 ? 4 : 3);
+            }
+            if (s_ >= 0) { c = s_; nearest = q.w; }
+          }
+          return c;
+        }
+        """
 }

@@ -1,0 +1,317 @@
+// What the body knows of rot: what the card is told of a death, and how it makes `s_rot` of that.
+namespace body
+
+/// Puts what rot adds to a program into the places of its text that wait for it, each marked `/*~name*/`. The green files never come here: there a mark is a comment and
+/// costs nothing.
+pub fn taught(move p: shade.Piece, move needs: Vec<shade.Piece>, lines: [(str, str)]) -> shade.Piece {
+    for need in move needs { p.needs.push(need) }
+    for line in lines {
+        let mark = "/*~${line.0}*/"
+        // A mark that is gone would leave a plant half dead, and nobody would know why.
+        assert p.text.contains(mark)
+        p.text = p.text.replace(mark, line.1)
+    }
+    p
+}
+
+// What its parts do, since text inside would travel to the card:
+// `rot_of` makes `s_rot` of a `rot.Decay` where rot comes `late` after its moment. In the new life `time.w` is 1: it is no part of the death, and as wet as a field of its way.
+// `limb_` is the decay of a sample.
+// `medium_of` is the medium of a place.
+// `parts` is how wide the skin of a stem has split, 0 to 1.
+fn rotting() -> shade.Piece {
+    shade.piece("rotting", [frame()], shade.Glsl"""
+        uniform sampler2D t7_limbs;
+        vec4 rot_of(vec4 d, float late) {
+          if (time.w > 0.0) return vec4(-1.0, blight[0].z, 0.0, 1.0);
+          if (time.z <= 0.0) return vec4(-1.0, 0.0, 0.0, 0.0);
+          float age = time.z - d.x - late;
+          return vec4(age, d.y, clamp(age * d.z, 0.0, 1.0), smoothstep(0.0, 0.12, time.z - d.w));
+        }
+        int medium_of(vec3 passed) {
+          float m = mediums.x;
+          for (int i = 0; i < 3; ++i) if (passed[i] > 0.0) m = mediums[i + 1];
+          return int(m + 0.5);
+        }
+        float parts(vec4 d) { return time.w > 0.0 || time.z <= 0.0 ? 0.0 : smoothstep(0.45, 1.0, (time.z - d.x) * d.z); }
+        vec4 limb_(int k) { return texelFetch(t7_limbs, ivec2(k % int($ROW), k / int($ROW)), 0); }
+        """)
+}
+
+/// How far each place of the hull has sunk. `rot.sunk` says the same in Blood.
+fn caves() -> shade.Piece {
+    shade.piece("caves", [frame()], shade.Glsl"""
+        uniform sampler2D t4_caves;
+        vec3 caved(ivec2 c, vec3 at) {
+          if (time.z <= 0.0) return at;
+          vec4 to = texelFetch(t4_caves, ivec2(c.x, c.y * 3), 0), when = texelFetch(t4_caves, ivec2(c.x, c.y * 3 + 2), 0);
+          float u = clamp((time.z - to.w) / when.x, 0.0, 1.0);
+          return mix(at, to.xyz, u * u * (2.2 - 1.2 * u));
+        }
+        """)
+}
+
+/// What a body has more of once its plant dies: the new life, which is drawn by the same programs with the death for its clock.
+@derive(Copy)
+struct After {
+    faces: u32
+    organs: [u32; 3]
+    /// How high above its flowers a field has to be looked at, and how much larger they get, because some of them rise.
+    rises: f32
+    swells: f32
+    /// Whether anything gets clear: what is dead, or the skin of a bell.
+    clear: bool
+    /// Whether what is dead gets clear and holds light.
+    glows: bool
+    /// Whether anything is eaten down to lace.
+    laced: bool
+}
+
+/// The new life has the numbers of its plant, this much higher.
+const AFTER: u32 = 50
+
+fn push_decay(mut to: Vec<u32>, d: rot.Decay) { for v in [d.taken, d.wet, d.eaten, d.held] { to.push(f(v)) } }
+
+/// So many words does the card get of an organ.
+const WORDS: u64 = 32
+/// And from this one on where it is tied and how loose it is, and then what it turns into.
+const LOOSE: u64 = 24
+
+/// One organ as `hung` reads it. `off` is the way from where it is tied to its foot, `at` where it is tied while it is `loose`.
+fn push_organ(mut to: Vec<u32>, o: growth.Organ, off: [f32; 3], fall: rot.Fall, at: [f32; 3], loose: f32, turned: f32) {
+    for v in [
+        o.axis.to_f32(), o.sap, o.birth, o.span, o.toward[0], o.toward[1], o.toward[2], o.size, o.face[0], o.face[1], o.face[2], o.kind.to_f32(), off[0], off[1], off[2], o.seed, o.form, o.open,
+        fall.curls, fall.runs,
+    ] { to.push(f(v)) }
+    push_decay(mut to, fall.decay)
+    for v in [at[0], at[1], at[2], loose] { to.push(f(v)) }
+    let new = fall.turn
+    for v in [if turned > 0.0 { new.into.to_f32() + 0.9 * new.fine } else { 0.0 }, turned, new.hood, new.beat] { to.push(f(v)) }
+}
+
+/// An organ in which nothing is dying.
+const STILL: rot.Fall =
+    rot.Fall { decay: rot.SPARED, runs: 0.0, curls: 0.0, wilts: 0.0, lets_go: rot.NEVER, takes: 1.0, given: rot.NEVER, lands: [0.0, 0.0, 0.0], toward: [0.0, 0.0, 0.0], face: [0.0, 0.0, 0.0], bed: growth.NONE, turn: rot.SAME }
+
+/// The organs of a plant in which nothing is dying.
+fn living_organs(p: growth.Plant) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 0..p.organs.len() { push_organ(mut out, p.organs[i], p.organs[i].off, STILL, [0.0, 0.0, 0.0], 0.0, 0.0) }
+    out
+}
+
+/// In a field the places of the new life count up from the ground, and only the body knows how high that is.
+pub fn stand(mut r: rot.Rot) {
+    for a in r.after.axes {
+        let foot = r.after.samples[a.first.to_u64()].at
+        let high = ground_high(foot[0], foot[2])
+        for k in a.first.to_u64()..(a.first + a.count).to_u64() {
+            r.after.samples[k].at[1] += high
+            if r.stirs.len() > 0 { r.stirs[k].fallen[1] += high }
+        }
+    }
+}
+
+/// Tells the card of a death: what never changes about it, and the new life. `p` is the plant that dies.
+pub fn Body.dies(mut b: Body, p: growth.Plant, r: rot.Rot) needs { stage.Card } {
+    let limbs: Vec<u32> = []
+    for i in 0..r.limbs.len() { push_decay(mut limbs, r.limbs[i].decay) }
+    picture(LIMBS, ROW, rows(r.limbs.len().to_u32()), mut limbs)
+    if p.hull.places.len() > 0 {
+        let words: Vec<u32> = []
+        let wide = (p.hull.across + 1).to_u64()
+        for j in 0..r.caves.len() / wide {
+            for i in j * wide..j * wide + wide { for v in [r.caves[i].to[0], r.caves[i].to[1], r.caves[i].to[2], r.caves[i].yields] { words.push(f(v)) } }
+            for i in j * wide..j * wide + wide { push_decay(mut words, r.caves[i].decay) }
+            for i in j * wide..j * wide + wide { for v in [r.caves[i].takes, 0.0, 0.0, 0.0] { words.push(f(v)) } }
+        }
+        picture(CAVES, p.hull.across + 1, p.hull.long * 3 + 3, mut words)
+    }
+    let organs_: Vec<u32> = []
+    b.rest = []
+    let next: u64 = 0
+    for i in 0..p.organs.len() {
+        push_organ(mut organs_, p.organs[i], p.organs[i].off, r.falls[i], [0.0, 0.0, 0.0], 0.0, 0.0)
+        let at = i * WORDS
+        if next < r.movers.len() && r.movers[next].to_u64() == i {
+            for k in at..at + WORDS { b.rest.push(organs_[k]) }
+            next += 1
+            continue
+        }
+        // What only sinks is told once where to, and by when.
+        let (way, yields, takes) = r.sinking(p, i)
+        for k in 0..3 { organs_[at + LOOSE + k] = f(way[k]) }
+        organs_[at + LOOSE + 3] = f(yields)
+        organs_[at + LOOSE + 4] = f(takes)
+    }
+    if organs_.len() > 0 { stage.Card.words(ORGANS, stage.VERTICES, organs_) }
+    let (faces, organs) = lay_plant(r.after, AFTER)
+    b.after = After { faces, organs, clear: r.clear > 0.0 || r.current > 0.0, glows: r.clear > 0.0, laced: r.falls.any { f => f.decay.eaten > 0.0 }, rises: if r.blight.wet > 0.0 { 1.5 } else { 0.0 }, swells: if r.blight.wet > 0.0 { 9.0 } else { 1.0 } }
+}
+
+/// Puts the plant on the card as it is at one moment of its death.
+pub fn Body.pose(b: Body, mut list: stage.List, now: rot.Posed, r: rot.Rot) needs { stage.Card } {
+    lay_posed(mut list, now, r.falls, b.rest, 0)
+}
+
+/// And the new life.
+pub fn Body.stir(b: Body, mut list: stage.List, now: rot.Posed) needs { stage.Card } {
+    lay_posed(mut list, now, [STILL for _ in now.plant.organs], [0 for _ in 0..now.plant.organs.len() * WORDS], AFTER)
+}
+
+/// `rest` is what the card gets of each of these organs while it has not moved.
+fn lay_posed(mut list: stage.List, now: rot.Posed, falls: [rot.Fall], rest: Vec<u32>, shift: u32) needs { stage.Card } {
+    if now.plant.samples.len() == 0 { return }
+    lay_spine(now.plant, shift)
+    let words: Vec<u32> = Vec.with_capacity<u32>(rest.len())
+    for k in 0..now.who.len() {
+        if now.rests[k] {
+            for w in k * WORDS..(k + 1) * WORDS { words.push(rest[w]) }
+            continue
+        }
+        let o = now.plant.organs[k]
+        let tied = growth.sub(rot.foot_of(now.plant, o), now.ties[k])
+        push_organ(mut words, o, now.ties[k], falls[now.who[k].to_u64()], tied, now.loose[k], now.turned[k])
+    }
+    lay_organs(mut list, now.who, words, shift)
+}
+
+fn lay_spine(p: growth.Plant, shift: u32) needs { stage.Card } {
+    let high = rows(p.samples.len().to_u32() * 3)
+    stage.Card.texels(SPINE + shift, 0, 0, ROW, high, padded(spine_words(p), high))
+}
+
+/// Puts these organs in their places among all the others. Those that follow each other go in one piece.
+fn lay_organs(mut list: stage.List, who: [u32], words: [u32], shift: u32) {
+    let first: u64 = 0
+    while first < who.len() {
+        let end = first + 1
+        while end < who.len() && who[end] == who[end - 1] + 1 { end += 1 }
+        list.fill_words(ORGANS + shift, who[first] * WORDS.to_u32() * 4, words[first * WORDS..end * WORDS])
+        first = end
+    }
+}
+
+/// And as it was before anything began to die. Whatever is not posed never left its place.
+pub fn Body.revive(b: Body, mut list: stage.List, p: growth.Plant, r: rot.Rot) needs { stage.Card } {
+    if p.samples.len() == 0 { return }
+    lay_spine(p, 0)
+    lay_organs(mut list, r.movers, b.rest, 0)
+}
+
+fn padded(move words: Vec<u32>, high: u32) -> Vec<u32> {
+    while words.len() < (ROW * high * 4).to_u64() { words.push(0) }
+    words
+}
+
+/// The new life runs on the clock of the death, so it gets the numbers of this moment once more with that in place of its life.
+fn Body.after_moment(b: Body, mut list: stage.List, frame: [f32]) {
+    let p = places()
+    let own: Vec<f32> = []
+    for v in frame { own.push(v) }
+    own[p.time.to_u64()] = frame[(p.time + 2).to_u64()]
+    own[(p.time + 3).to_u64()] = 1.0
+    list.fill(FRAME + AFTER, 0, own)
+}
+
+/// Whether something may be seen through in this frame, so that what stands behind it has to be drawn first.
+pub fn Body.is_clear(b: Body, frame: [f32]) -> bool { b.after.clear && frame[(places().time + 2).to_u64()] > 0.0 }
+
+/// Says what is drawn from here on. `wind.w` holds it: 0 for everything, 1 for only what stands behind the clear, 2 for only the light that the clear itself holds.
+pub fn Body.only(b: Body, mut list: stage.List, what: f32) { for block in [FRAME, FRAME + AFTER] { list.fill(block, (places().wind + 3) * 4, [what]) } }
+
+/// Draws what is worth seeing through something clear: the new life, the stems and the ground.
+pub fn Body.draw_behind(b: Body, mut list: stage.List, programs: u32) {
+    list.how(stage.TEST + stage.WRITE)
+    list.bind(4, CAVES)
+    list.bind(7, LIMBS)
+    b.draw_after(mut list, programs, 0.0)
+    b.draw_plant(mut list, programs, 0.0, b.faces, [0, 0, 0], 0)
+    if b.hull > 0 {
+        list.bind(3, PLACES)
+        list.draw(programs + HULL, SKIN, 0, b.hull, 0, 0, [0.0, 0.0, 0.0, 0.0])
+    }
+}
+
+/// Adds up the light in every skin of the plant, whatever order they come in. What is eaten down to lace holds none.
+pub fn Body.draw_glow(b: Body, mut list: stage.List, programs: u32) {
+    if !b.after.glows || b.after.laced { return }
+    list.how(stage.TEST + stage.ADD)
+    b.draw_plant(mut list, programs, 0.0, b.faces, [0, b.organs[1], 0], 0)
+}
+
+fn Body.draw_after(b: Body, mut list: stage.List, programs: u32, lens: f32) {
+    let a = b.after
+    if a.faces == 0 { return }
+    list.tie(0, FRAME + AFTER)
+    b.draw_plant(mut list, programs, lens, a.faces, a.organs, AFTER)
+    list.tie(0, FRAME)
+}
+
+/// How far the new life lies from where each change of medium was started. Each of its stems is reached over the ground or through what it stands on, which is about as
+/// far as it looks.
+pub fn after_ways(after: growth.Plant, from: [f32; 3], field: bool) -> Vec<growth.Way> {
+    let out: Vec<growth.Way> = []
+    for a in after.axes {
+        if a.parent != growth.NONE {
+            let on = out[a.parent.to_u64()]
+            out.push(growth.Way { enter: a.base, cost: on.to(a.joint) })
+            continue
+        }
+        let far = growth.length(growth.sub(after.samples[a.first.to_u64()].at, from))
+        // As `passed_on` has it for the field.
+        out.push(growth.Way { enter: a.base, cost: if field { 1.8 * std.f32.ln(1.0 + far / 1.8) } else { far } })
+    }
+    out
+}
+
+pub fn Body.after_ways(b: Body, all: [Vec<growth.Way>]) needs { stage.Card } { if b.after.faces > 0 { ways_picture(WAYS + AFTER, all) } }
+
+/// How many rows of the picture so many points take.
+fn rows(points: u32) -> u32 { std.num.max((points + ROW - 1) / ROW, 1) }
+
+// What its parts do, since text inside would travel to the card:
+// `dies` is when rot gets to a place on the ground. Like life it runs out in tongues, from up to four places at once.
+/// How a field dies, for the ground it stands on.
+fn dies() -> str {
+    shade.Glsl"""
+        float dies(vec2 p) {
+          float t = 9.0;
+          for (int i = 0; i < 4; ++i) t = min(t, starts[i].z + blight[0].x * log(1.0 + distance(p, starts[i].xy) / 1.5) / log(1.0 + $MEADOW / 1.5));
+          return t + blight[0].y * (hills(p * 0.7 + 23.0) - 0.5 + 0.4 * (hills(p * 2.9 + 3.0) - 0.5));
+        }
+        """
+}
+
+// `decay_on` is what rot does to a place on the ground. The new life takes hold of it in patches.
+// `lie_down` bends a blade that has been dead for long enough over at its foot until it lies along the ground. `heads` walks up it, so it keeps its length. A few stalks stay up, broken.
+// `shed` lets a petal fall from the top of its stalk to the ground beside it.
+fn felled() -> shade.Piece {
+    shade.piece("felled", [frame(), ground(), blade(), rotting()], shade.Glsl"""
+        vec4 decay_on(vec2 p) { float t = dies(p); return vec4(t, blight[0].zw, t + blight[1].z + 0.6 * hills(p * 1.9 + 50.0)); }
+
+        float gone_(float since, float takes) { float u = clamp(since / takes, 0.0, 1.0); return u * u * (2.2 - 1.2 * u); }
+
+        void lie_down(inout Blade b) {
+          if (time.z <= 0.0) return;
+          slack_ = slacks(decay_on(b.foot.xz));
+          float since = time.z - dies(b.foot.xz), k = gone_(since - blight[1].x - 0.10 * b.own - 0.10 * b.stalk, blight[1].y), dry = (1.0 - blight[0].z) * smoothstep(0.0, 0.2, since);
+          if (b.stalk > 0.5 && fract(b.own * 71.0) < 0.35) k *= 0.62;
+          b.curl += dry * 0.7 * (1.0 - b.stalk);
+          b.start = mix(b.start, 1.42, k);
+          b.curl = mix(b.curl, 0.22, k);
+          b.supple *= 1.0 - k;
+          b.wide *= 1.0 - 0.3 * dry;
+        }
+
+        void shed(vec2 foot, vec3 top, float own) {
+          float u = clamp((time.z - dies(foot) - 0.06 - 0.12 * own) / 0.10, 0.0, 1.0);
+          // In a current they stay, for something else comes of them.
+          if (time.z <= 0.0 || u <= 0.0 || blight[0].z > 0.5) return;
+          vec2 to = foot + vec2(cos(own * 40.0), sin(own * 40.0)) * 0.12 * own + (top.xz - foot) * 0.6;
+          float low = ground_high(to) + 0.008;
+          s_at += (vec3(to.x, low, to.y) - top) * vec3(u, u * u, u);
+          s_at.y = mix(s_at.y, max(low + 0.2 * (s_at.y - low), low), u * u);
+        }
+        """)
+}

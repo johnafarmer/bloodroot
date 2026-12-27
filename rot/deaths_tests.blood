@@ -1,0 +1,253 @@
+// What holds for every way to rot, of every plant. No way is named here, so a new one is looked at as soon as it has its line in rot/ways.blood.
+namespace rot
+
+const SEEDS: [u32; 3] = [1, 5, 9]
+const SUBJECTS: [u32; 3] = [growth.VINE, growth.STUMP, growth.FIELD]
+
+fn ways() -> u32 {
+    let n: u32 = 0
+    while name_of(n) != "" { n += 1 }
+    n
+}
+
+/// A death that nobody touched, begun at a moment of life.
+fn begun(grown: f32, seed: u32) -> Cause { Cause { grown, reach: 30.0 * grown * grown, seed, from: .None } }
+
+fn put(mut to: Vec<f32>, values: [f32]) { for v in values { to.push(v) } }
+
+fn put_decay(mut to: Vec<f32>, d: Decay) { put(mut to, [d.taken, d.wet, d.eaten, d.held]) }
+
+fn put_limb(mut to: Vec<f32>, l: Limb) {
+    put_decay(mut to, l.decay)
+    put(mut to, l.fallen)
+    put(mut to, [l.yields, l.takes, l.left, l.spent, l.sways])
+}
+
+/// Every number of a plant.
+fn put_plant(mut to: Vec<f32>, p: growth.Plant) {
+    for a in p.axes { put(mut to, [a.kind.to_f32(), a.parent.to_f32(), a.first.to_f32(), a.count.to_f32(), a.joint, a.base, a.step, a.search, a.coil, a.curl]) }
+    for s in p.samples {
+        for v in [s.at, s.side] { put(mut to, v) }
+        put(mut to, [s.birth, s.radius, s.flex, s.swell, s.open, s.lean])
+    }
+    for o in p.organs {
+        for v in [o.toward, o.face, o.off] { put(mut to, v) }
+        put(mut to, [o.kind.to_f32(), o.axis.to_f32(), o.sap, o.birth, o.span, o.size, o.seed, o.form, o.open])
+    }
+}
+
+/// Every number of a death.
+fn numbers(r: Rot) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for l in r.limbs { put_limb(mut out, l) }
+    for l in r.stirs { put_limb(mut out, l) }
+    for f in r.falls {
+        put_decay(mut out, f.decay)
+        for v in [f.lands, f.toward, f.face] { put(mut out, v) }
+        put(mut out, [f.runs, f.curls, f.wilts, f.lets_go, f.takes, f.given, f.bed.to_f32()])
+        put(mut out, [f.turn.into.to_f32(), f.turn.at, f.turn.takes, f.turn.size, f.turn.hood, f.turn.beat, f.turn.fine])
+    }
+    for c in r.caves {
+        put_decay(mut out, c.decay)
+        put(mut out, c.to)
+        put(mut out, [c.yields, c.takes])
+    }
+    let b = r.blight
+    for s in b.starts { put(mut out, s) }
+    put(mut out, [b.spread, b.ragged, b.wet, b.eaten, b.yields, b.takes, b.held, r.current, r.clear])
+    for d in r.dyes { put(mut out, d) }
+    put(mut out, r.edge)
+    put_plant(mut out, r.after)
+    out
+}
+
+/// Every number of one moment, of the plant and of the new life.
+fn seen_at(r: Rot, p: growth.Plant, moment: f32) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for now in [r.pose(p, moment), if r.stirs.len() > 0 { r.stir(moment) } else { r.pose(p, moment) }] {
+        put_plant(mut out, now.plant)
+        for t in now.ties { put(mut out, t) }
+        put(mut out, now.loose)
+        put(mut out, now.turned)
+    }
+    out
+}
+
+fn same(a: [f32], b: [f32]) {
+    assert a.len() == b.len()
+    for i in 0..a.len() { assert a[i] == b[i] }
+}
+
+/// A moment in which something begins. One that never comes is NEVER and nothing else.
+fn comes(v: f32) { assert v >= 0.0 && v <= 1.0 || v == NEVER }
+
+/// Something that begins is over by the end.
+fn passes(from: f32, takes: f32) {
+    comes(from)
+    assert takes > 0.0
+    if from != NEVER { assert from + takes <= 1.0001 }
+}
+
+/// Rot and the new life may come nearer to a place than they get by the end: a moment past 1 is one that never comes, and how far past says how near they were.
+fn spreads(d: Decay) { assert d.taken >= 0.0 && d.taken <= NEVER && d.held >= 0.0 && d.held <= NEVER }
+
+test "a death worked out twice is the same, and no moment remembers another" {
+    for subject in SUBJECTS {
+        let p = growth.grow(subject, 5)
+        for way in 0..ways() {
+            let (r, again) = (die(way, p, begun(0.8, 5)), die(way, p, begun(0.8, 5)))
+            let whole = numbers(r)
+            same(whole, numbers(again))
+            let alone = seen_at(r, p, 0.55)
+            for m in [1.0f32, 0.0, 0.7, 0.3] { let _ = seen_at(again, p, m) }
+            same(alone, seen_at(again, p, 0.55))
+            same(whole, numbers(again))
+        }
+    }
+}
+
+test "at moment 0 all is as it was in life, and nothing new is born" {
+    for subject in SUBJECTS {
+        for seed in SEEDS {
+            let p = growth.grow(subject, seed)
+            for way in 0..ways() {
+                let r = die(way, p, begun(1.0, seed))
+                let now = r.pose(p, 0.0)
+                for i in 0..p.samples.len() {
+                    let (a, b) = (p.samples[i], now.plant.samples[i])
+                    assert growth.length(growth.sub(a.at, b.at)) < 0.002
+                    assert growth.length(growth.sub(a.side, b.side)) < 0.002
+                    assert a.flex == b.flex && a.birth == b.birth
+                }
+                for i in 0..p.organs.len() {
+                    let (a, b) = (p.organs[i], now.plant.organs[i])
+                    assert growth.length(growth.sub(foot_of(p, a), foot_of(now.plant, b))) < 0.002
+                    assert growth.length(growth.sub(a.toward, b.toward)) < 0.002 && growth.length(growth.sub(a.face, b.face)) < 0.002
+                    assert a.size == b.size && now.loose[i] == 0.0 && now.turned[i] == 0.0
+                }
+                for s in r.after.samples { assert s.birth > 0.0 }
+                for o in r.after.organs { assert o.birth > 0.0 }
+            }
+        }
+    }
+}
+
+test "every moment of a death lies within it or never comes, and no number is endless" {
+    for subject in SUBJECTS {
+        for seed in SEEDS {
+            let p = growth.grow(subject, seed)
+            for way in 0..ways() {
+                for grown in [0.05f32, 0.6, 1.0] {
+                    let r = die(way, p, begun(grown, seed))
+                    for v in numbers(r) { assert std.f32.is_finite(v) }
+                    for m in [0.4f32, 1.0] { for v in seen_at(r, p, m) { assert std.f32.is_finite(v) } }
+                    for all in [r.limbs.clone(), r.stirs.clone()] {
+                        for l in all {
+                            spreads(l.decay)
+                            passes(l.yields, l.takes)
+                            comes(l.spent)
+                        }
+                    }
+                    for f in r.falls {
+                        spreads(f.decay)
+                        passes(f.lets_go, f.takes)
+                        passes(f.turn.at, f.turn.takes)
+                        comes(f.given)
+                    }
+                    for c in r.caves {
+                        spreads(c.decay)
+                        passes(c.yields, c.takes)
+                    }
+                    for s in r.blight.starts { comes(s[2]) }
+                }
+            }
+        }
+    }
+}
+
+test "the new life is born along its stems, from the foot up, and all of it is there in the end" {
+    for subject in SUBJECTS {
+        for seed in SEEDS {
+            let p = growth.grow(subject, seed)
+            for way in 0..ways() {
+                for grown in [0.05f32, 0.6, 1.0] {
+                    let after = die(way, p, begun(grown, seed)).after
+                    for a in after.axes {
+                        let first = a.first.to_u64()
+                        for k in first + 1..first + a.count.to_u64() { assert after.samples[k].birth >= after.samples[k - 1].birth }
+                        assert after.samples[first + a.count.to_u64() - 1].birth <= 1.0
+                    }
+                    for o in after.organs { passes(o.birth, o.span) }
+                }
+            }
+        }
+    }
+}
+
+test "what was not born when a death began never dies, and nothing new grows on it" {
+    for subject in [growth.VINE, growth.STUMP] {
+        for seed in SEEDS {
+            let p = growth.grow(subject, seed)
+            for way in 0..ways() {
+                for grown in [0.2f32, 0.6] {
+                    let r = die(way, p, begun(grown, seed))
+                    for i in 0..p.organs.len() {
+                        if p.organs[i].birth <= grown { continue }
+                        let f = r.falls[i]
+                        for v in [f.decay.taken, f.decay.held, f.lets_go, f.given, f.turn.at] { assert v == NEVER }
+                    }
+                    for a in p.axes {
+                        if p.samples[a.first.to_u64()].birth <= grown { continue }
+                        for k in a.first.to_u64()..(a.first + a.count).to_u64() { assert r.limbs[k].decay.taken == NEVER && r.limbs[k].yields == NEVER }
+                    }
+                    // What does not stand on the ground stands on a stem or on bark that was there, and a wing sits on one.
+                    for i in 0..r.after.axes.len() {
+                        let a = r.after.axes[i]
+                        if a.parent != growth.NONE { continue }
+                        let flies = r.after.organs.any { o => o.kind == WING && o.axis.to_u64() == i }
+                        let at = r.after.samples[(if flies { a.first + a.count - 1 } else { a.first }).to_u64()].at
+                        if at[1] < r.floor(p, at) + 0.10 { continue }
+                        let near: f32 = 9.0
+                        for k in 0..p.samples.len() {
+                            let s = p.samples[k]
+                            if s.birth <= grown { near = std.num.min(near, growth.length(growth.sub(r.limbs[k].fallen, at)) - s.radius) }
+                        }
+                        for c in r.caves { near = std.num.min(near, growth.length(growth.sub(c.to, at))) }
+                        assert near < 0.05
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// How far a place is from the nearest that the rot has reached by the end, on the plant as it is then or on its ground.
+fn from_rot(r: Rot, now: growth.Plant, grown: f32, at: [f32; 3]) -> f32 {
+    let near: f32 = 9.0
+    for k in 0..now.samples.len() { if now.samples[k].birth <= grown && r.limbs[k].decay.taken <= 1.0 { near = std.num.min(near, growth.length(growth.sub(now.samples[k].at, at))) } }
+    for c in r.caves { if c.decay.taken <= 1.0 { near = std.num.min(near, growth.length(growth.sub(c.to, at))) } }
+    near
+}
+
+test "in the end something lives where the rot has been, however young the plant was" {
+    for subject in SUBJECTS {
+        for seed in SEEDS {
+            let p = growth.grow(subject, seed)
+            for way in 0..ways() {
+                for grown in [0.05f32, 0.2, 0.6, 1.0] {
+                    let r = die(way, p, begun(grown, seed))
+                    let life = if r.stirs.len() > 0 { r.stir(1.0).plant } else { r.after.clone() }
+                    assert life.organs.any { o => o.birth + o.span <= 1.0001 && o.size > 0.0 }
+                    if subject == growth.FIELD {
+                        // Rot gets to the end of a field in `spread`, give or take its ragged edge.
+                        assert r.blight.starts.any { s => s[2] + r.blight.spread + r.blight.ragged <= 1.0 }
+                        continue
+                    }
+                    let now = r.pose(p, 1.0).plant
+                    // In the hollow of a stump the bark is this far off.
+                    assert life.samples.any { s => s.birth <= 1.0 && from_rot(r, now, grown, s.at) < 0.15 }
+                }
+            }
+        }
+    }
+}

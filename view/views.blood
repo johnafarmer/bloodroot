@@ -117,7 +117,10 @@ fn Views.sight(v: Views, grown: f32) -> Sight {
 
 /// Near enough to fill the room and far enough to see all of it, whichever way the canvas is longer and however it is turned.
 fn Views.camera(v: Views, grown: f32, yaw: f32, pitch: f32, shape: f32, room: Room) -> Camera {
-    let s = v.sight(grown)
+    looks_at(v.sight(grown), yaw, pitch, shape, room)
+}
+
+fn looks_at(s: Sight, yaw: f32, pitch: f32, shape: f32, room: Room) -> Camera {
     let up = std.f32.sin(pitch)
     let level = std.f32.cos(pitch)
     let wide = OPEN * shape * room.wide * (1.0 - AIR)

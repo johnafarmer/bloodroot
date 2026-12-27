@@ -63,6 +63,63 @@ pub fn wind(it: u64, strength: f32) { std.hot.with_box_mut<App, ()>(it, { a => a
 @export("bloodroot_night")
 pub fn night(it: u64, much: f32) { std.hot.with_box_mut<App, ()>(it, { a => a.night = much }) }
 
+/// The moment of its death, 0 to 1, for the next picture, and which way it goes.
+@export("bloodroot_rot")
+pub fn rots(it: u64, moment: f32, way: u32) {
+    if rot.ON {
+        std.hot.with_box_mut<App, ()>(it, { a =>
+            if way != a.grave.way { a.grave.since = -1.0 }
+            a.grave.way = way
+            a.grave.moment = moment
+        })
+    }
+}
+
+/// Lets its death start at the place of the plant nearest to a point of the picture. Past the edge, at 2 or more, it starts where the way lets it.
+@export("bloodroot_rot_from")
+pub fn rot_from(it: u64, x: f32, y: f32, grown: f32) {
+    if rot.ON {
+        std.hot.with_box_mut<App, ()>(it, { a =>
+            let p = a.pick(x, y, grown)
+            a.grave.from = if x < 2.0 { .Some(rot.Place { at: p.at, axis: p.axis, sap: p.sap }) } else { .None }
+            a.grave.since = -1.0
+        })
+    }
+}
+
+/// The place of the plant where its death was started: 0 whether it was, 1 to 3 where that is, 4 on which axis and 5 at which sap distance. A page keeps these six for as long
+/// as it shows this plant, since the canvas may be lost.
+@export("bloodroot_rot_place")
+pub fn rot_place(it: u64, what: u32) -> f32 {
+    if !rot.ON { return 0.0 }
+    std.hot.with_box_mut<App, f32>(it, { a =>
+        let .Some(p) = a.grave.from else { return 0.0 }
+        let all: [f32; 6] = [1.0, p.at[0], p.at[1], p.at[2], p.axis.to_f32(), p.sap]
+        all[std.num.min(what, 5).to_u64()]
+    })
+}
+
+/// Lets its death start at such a place again, however the plant is looked at by now.
+@export("bloodroot_rot_at")
+pub fn rot_at(it: u64, x: f32, y: f32, z: f32, axis: u32, sap: f32) {
+    if rot.ON {
+        std.hot.with_box_mut<App, ()>(it, { a =>
+            // A place on a stem that is not there was on another plant.
+            if axis.to_u64() >= std.num.max(a.plant.axes.len(), 1) { return }
+            a.grave.from = .Some(rot.Place { at: [x, y, z], axis, sap })
+            a.grave.since = -1.0
+        })
+    }
+}
+
+/// The name of a way to rot, a letter at a time. After the last letter, and after the last way, comes 0.
+@export("bloodroot_way")
+pub fn way_letter(way: u32, letter: u32) -> u32 {
+    if !rot.ON { return 0 }
+    let name = rot.name_of(way)
+    if letter.to_u64() < name.len() { name.byte(letter.to_u64()).to_u32() } else { 0 }
+}
+
 @export("bloodroot_turn")
 pub fn turn(it: u64, yaw: f32, pitch: f32) {
     std.hot.with_box_mut<App, ()>(it, { a =>
@@ -86,7 +143,7 @@ pub fn scene(it: u64, what: u32, moment: f32) -> f32 {
         let foot = c.seen([0.0, 0.0, 0.0])
         let s = c.stands()
         let turn = a.yaw.at + (if a.subject == growth.FIELD { on_path(grown, 4) - on_path(1.0, 4) } else { 0.0 })
-        let all: [f32; 17] = [c.horizon(), foot[2] * c.open, turn, foot[0], foot[1], a.wind.at, a.views.sight(grown).round, s[0], s[1], s[2], s[3], s[4], s[5], s[6], a.views.tall, a.views.soil, grown]
+        let all: [f32; 17] = [c.horizon(), foot[2] * c.open, turn, foot[0], foot[1], a.wind.at, (if rot.ON { a.sight(grown) } else { a.views.sight(grown) }).round, s[0], s[1], s[2], s[3], s[4], s[5], s[6], a.views.tall, a.views.soil, grown]
         all[std.num.min(what, 16).to_u64()]
     })
 }
@@ -101,9 +158,9 @@ pub fn sky_change(it: u64, to: u32, x: f32, y: f32) { std.hot.with_box_mut<Sky, 
 @export("bloodroot_sky_medium")
 pub fn sky_medium(it: u64, to: u32) { std.hot.with_box_mut<Sky, ()>(it, { s => s.now(to.to_f32()) }) }
 
-/// Says one of the numbers that `scene` answers, for the next picture.
+/// Says one of the numbers that `scene` answers, for the next picture. Where rot is known, 17 is the moment of the death.
 @export("bloodroot_sky_scene")
-pub fn sky_scene(it: u64, what: u32, number: f32) { std.hot.with_box_mut<Sky, ()>(it, { s => s.scene[std.num.min(what, 16).to_u64()] = number }) }
+pub fn sky_scene(it: u64, what: u32, number: f32) { std.hot.with_box_mut<Sky, ()>(it, { s => s.scene[if rot.ON && what == 17 { DYING } else { std.num.min(what, 16).to_u64() }] = number }) }
 
 /// `night` is how much of it is night, 0 to 1.
 @export("bloodroot_sky_draw")

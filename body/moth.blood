@@ -1,0 +1,70 @@
+// How a moth is held together: a body, two feelers and four wings that are leaves, all on the tip of the stem that is its flight.
+namespace body
+
+// What it does, since text inside would travel to the card:
+// It stands in the middle of the vertex program of an organ, once the leaf, the thread or whatever else it is has been formed.
+// `rode` is how far it has come: up to 1 its wings close where it lies, and then it flies, to 1 again of `up_`. `h` is where its head points and `d` its back: flat on the ground
+// first, and then as it sits. `apart` is how far its wings are open, 0 shut over its back and 1.57 flat.
+// All of that goes by the clock of the death alone. Once it sits it breathes by the clock of the wind, and now and then it flies a small round and comes back, each in its own
+// time. A finger makes it lift off its place. With no wind `stir` is 0, and all of it holds still. Storybook moves on twos, and pixel art by whole squares and in three shapes of a wing.
+/// Goes into `organ` where a thing is formed. `size`, `toward`, `face` and `foot` come out of it.
+fn moth() -> str {
+    let flight = (rot.FLIGHT - 2).to_f32()
+    let (fore, hind) = (rot.SWEPT[0], rot.SWEPT[1])
+    shade.Glsl"""
+            if (kind == WING || kind == FUR) {
+              bool pixel_ = medium_of(passed) == PIXEL;
+              float t = ticks(medium_of(passed)), who = fract(float(axis) * 0.6180340 + 0.13), stir = min(stir_(), 1.0), beat = t * 12.566 + who * 6.0;
+              float rode = min(o_place.y, tip_of(axis)), up_ = clamp((rode - 1.0) / $flight, 0.0, 1.0), sits = smoothstep(0.55, 1.0, up_);
+              vec3 low = -normalize(vec3(o_face.x, 0.0, o_face.z)), h = normalize(mix(low, o_toward.xyz, sits)), d = mix(vec3(0.0, 1.0, 0.0), o_face.xyz, sits);
+              d = normalize(d - h * dot(h, d));
+              vec3 right_ = cross(h, d);
+              float shut = mix(1.571, 0.10, smoothstep(0.4, 1.0, rode)), breath = sin(t * (0.7 + 0.5 * who) + who * 40.0) * (0.65 + 0.35 * sin(t * 0.31 + who * 17.0));
+              float apart = mix(shut, 0.52 + 0.55 * fract(who * 7.0) + 0.26 * stir * breath, smoothstep(0.80, 1.0, up_));
+              // Two or three slow beats and then a glide on wings held flat.
+              apart = mix(apart, mix(1.30, 0.80 + 0.60 * cos(up_ * 27.0), smoothstep(-0.5, 0.2, cos(up_ * 9.4))), smoothstep(0.0, 0.10, up_) * smoothstep(1.0, 0.85, up_));
+              // Its round, once in a minute or so.
+              float long_ = 55.0 + 50.0 * who, round_ = clamp(fract(t / long_ + who * 5.0) * long_ / 4.6, 0.0, 1.0), way_ = 6.2832 * smoothstep(0.0, 1.0, round_);
+              float out_ = step(0.999, up_) * stir * smoothstep(0.0, 0.10, round_) * smoothstep(1.0, 0.90, round_);
+              vec3 finger = pressed(s.at, 0.15), go = out_ * full * (kind == FUR ? ${1.3 / rot.BODY} : 1.3) * (o_face.xyz * (1.0 - cos(way_)) * 1.1 + cross(o_toward.xyz, o_face.xyz) * sin(way_) * (who > 0.5 ? 1.2 : -1.2) + vec3(0.0, 0.5 - 0.5 * cos(way_ * 2.0) + 0.12 * sin(beat), 0.0));
+              go += up_ * (vec3(finger.x, 0.0, finger.z) * 0.16 + (o_face.xyz * 0.10 + vec3(0.0, 0.10, 0.0)) * finger.y);
+              apart = mix(apart, mix(1.30, 0.80 + 0.60 * sin(beat), smoothstep(-0.6, 0.1, sin(beat * 0.27))), max(out_, up_ * stir * smoothstep(0.1, 0.5, finger.y)));
+              if (pixel_) apart = apart < 0.45 ? 0.25 : apart < 1.0 ? 0.75 : 1.30;
+              foot = s.at + squared(s.at, go, passed);
+              size = full * smoothstep(0.0, 0.02, time.x - o_place.z);
+              open_ = 1.0; twist = 0.0; toward = h; face = d; stout_ = pixel_ ? 1.7 : 1.0; if (kind == FUR) size *= min(1.2, 0.17 / full);
+              if (kind == WING) {
+                int which = int((form + 2.0) * 0.25);
+                form -= 4.0 * float(which);
+                float swept = which < 2 ? $fore : $hind;
+                vec3 aside = right_ * (which % 2 == 0 ? 1.0 : -1.0);
+                toward = cos(swept) * (aside * sin(apart) + d * cos(apart)) + sin(swept) * h;
+                face = d * sin(apart) - aside * cos(apart);
+                foot += (h * (which < 2 ? 0.05 : -0.05) + aside * 0.03) * full;
+                roll = 0.5; bend = vec2(0.0, -0.22);
+                // A leaf until it gets up. Then the fore wings are large and the hind ones small, which are not quite open either, and a medium knows them by that.
+                winged_ = smoothstep(0.4, 1.8, rode); ahead_ = dot(cross(toward, face), h) > 0.0 ? 1.0 : -1.0;
+                size *= mix(1.0, (which < 2 ? 1.18 : 0.70) * min(1.25, 0.23 / full), winged_);
+                open_ = which < 2 ? 1.0 : 0.9;
+              }
+            }
+            """
+}
+
+/// Goes into `sheet` where a leaf has its outline: the edge of a wing that goes ahead is straight, the other one full, and it widens toward its end.
+fn wing() -> str { "if (kind == WING) p.x *= mix(1.0, (u * ahead_ > 0.0 ? 0.62 : 1.18) * mix(0.70, 1.45, v), winged_);" }
+
+/// Goes into `sheet`: a body with a head, a thick breast and an end that tapers, and feelers that are narrow feathers.
+fn fur() -> str {
+    shade.Glsl"""
+          if (kind == FUR) {
+            if (form > 0.5) {
+              float side = form > 1.5 ? -1.0 : 1.0;
+              return size * (toward * (0.36 + 0.42 * v - 0.10 * v * v) + over * side * (0.05 + 0.46 * v * v + 0.10 * v) + face * (0.05 + 0.25 * v) + (toward * 0.6 - over * side) * u * 0.07 * sin(PI * sqrt(v)));
+            }
+            vec3 q = (vec3(v) - vec3(0.36, 0.70, 0.91)) / vec3(0.37, 0.20, 0.10);
+            q = stout_ * vec3(0.115, 0.165, 0.095) * sqrt(max(1.0 - q * q, 0.0));
+            return size * (toward * (v - 0.62) + (over * cos(turn) - face * sin(turn)) * max(q.x, max(q.y, q.z)) + face * 0.05);
+          }
+          """
+}

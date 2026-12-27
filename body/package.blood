@@ -1,4 +1,4 @@
 Package {
     name: "body"
-    deps: [Dep { name: "growth" }, Dep { name: "shade" }, Dep { name: "stage" }]
+    deps: [Dep { name: "growth" }, Dep { name: "rot" }, Dep { name: "shade" }, Dep { name: "stage" }]
 }

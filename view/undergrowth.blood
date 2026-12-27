@@ -22,7 +22,7 @@ const EACH: [u32; 4] = [15, 6, 6, 6]
 // - Tufts of pixel art stand on whole squares.
 // - Fireflies drift, each on its own small round, and glow up and down slowly.
 fn undergrowth() -> shade.Piece {
-    shade.piece("undergrowth", [lights(), squares(), rolls()], shade.Glsl"""
+    let p = shade.piece("undergrowth", [lights(), squares(), rolls()], shade.Glsl"""
         out vec2 v_at;
         out vec4 v_color;
         flat out vec4 v_who;
@@ -114,11 +114,19 @@ fn undergrowth() -> shade.Piece {
           }
         }
         """)
+    if rot.ON { return withers(move p, [cold()], [
+        ("* ends * mix(1.0, 0.35, bare);", LIES),
+        ("* blow * 3.0;", LEANS),
+        ("* light * t * t * 0.5), 1.0);", "v_color.rgb = cold(v_color.rgb);"),
+        ("if (n <= 0.0 || push[3].w > 0.5 && i > 12.0) return;", DOUSED),
+        ("v_color = vec4(0.86, 0.98, 0.42, 1.0) * n * glow;", "v_color *= lasts;"),
+    ]) }
+    p
 }
 
 /// What stands on the ground shows only where its own medium is on top.
 fn undergrown() -> shade.Piece {
-    shade.piece("undergrown", [world(), fronts(), tiles(), medium.dusk()], shade.Glsl"""
+    let p = shade.piece("undergrown", [world(), fronts(), tiles(), medium.dusk()], shade.Glsl"""
         in vec2 v_at;
         in vec4 v_color;
         flat in vec4 v_who;
@@ -162,4 +170,9 @@ fn undergrown() -> shade.Piece {
           else color = vec4(v_color.rgb * (exp(-r * r * 60.0) + 0.16 * exp(-r * r * 7.0) * smoothstep(1.0, 0.6, r)) * dusk(gl_FragCoord.xy / push[0].xy, push[3].z * push[3].w), 0.0);
         }
         """)
+    if rot.ON { return withers(move p, [cold()], [
+        ("color = vec4(v_color.rgb, 1.0) * v_color.a * a;", PEN),
+        ("color = vec4(dark ? MOOR[k] : MEADOW[k], 1.0);", "color.rgb = few(color.rgb, bayer(gl_FragCoord.xy));"),
+    ]) }
+    p
 }

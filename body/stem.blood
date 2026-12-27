@@ -4,21 +4,39 @@ namespace body
 pub const AROUND: u32 = 12
 
 /// The skin of an axis. A ring that is not born yet waits at the tip.
+/// Where rot is known, a ring that splits opens at its seam, which lies on its back, and its lips turn outward. `s_skin.w`
+/// says how near a lip is.
 fn stem() -> shade.Piece {
-    shade.piece("stem", [spine()], shade.Glsl"""
+    let p = shade.piece("stem", [spine()], shade.Glsl"""
         layout(location = 0) in vec3 corner;
         void main() {
           int axis = int(corner.x);
           float sap = min(corner.y, tip_of(axis)), turn = corner.z * 6.28318530718;
           vec3 passed = passed_at(axis, sap, 0.0);
           Spot s = spot(axis, sap, passed);
+          /*~splits*/
           vec3 out_ = cos(turn) * s.side + sin(turn) * cross(s.along, s.side);
           s_normal = out_;
           s_along = s.along;
           s_skin = vec4(sap, corner.z, s.radius, 0.0);
+          /*~parted*/
           s_life = vec4(s.age, 1.0, s.open, 0.0);
+          /*~rots*/
           s_who = vec2(texelFetch(t1_axes, ivec2(axis, 1), 0).x, float(axis));
           show_(s.at + out_ * s.radius, passed, true);
         }
         """)
+    if rot.ON { return taught(move p, [], [
+            ("splits", """
+            float wide = parts(s.rot);
+            if (wide > 0.0) {
+              vec3 back = vec3(cos(s.back), 0.0, sin(s.back)), other = cross(s.along, s.side);
+              turn = atan(dot(back, other), dot(back, s.side)) + 0.85 * wide + corner.z * (6.28318530718 - 1.7 * wide);
+              s.radius *= 1.0 + 0.22 * wide * exp(-10.0 * min(corner.z, 1.0 - corner.z));
+            }
+            """),
+            ("parted", "if (wide > 0.0) { s_skin.y = turn / 6.28318530718; s_skin.w = wide * smoothstep(0.17, 0.0, min(corner.z, 1.0 - corner.z)); }"),
+            ("rots", "s_rot = rot_of(s.rot, 0.0);"),
+        ]) }
+    p
 }

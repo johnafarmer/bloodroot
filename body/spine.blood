@@ -13,8 +13,9 @@ pub const ROW: u32 = 510
 // coils. Those turn one way as far as the middle and the other way after it, since neither end can spin.
 // `spot` adds all of that up. A frond stands there rolled up from the first and opens from its foot, stretching as it does. A tip has some body at once, and the
 // rest comes slowly behind it.
+// Where rot is known, a spot also knows what it does there, and which side of it is its back: the way it leans.
 pub fn spine() -> shade.Piece {
-    shade.piece("spine", [frame(), forces(), surface_out()], shade.Glsl"""
+    let p = shade.piece("spine", [frame(), forces(), surface_out()], shade.Glsl"""
         uniform sampler2D t0_spine;
         uniform sampler2D t1_axes;
         uniform sampler2D t2_ways;
@@ -30,6 +31,7 @@ pub fn spine() -> shade.Piece {
           float radius;
           float age;
           float flex, open;
+          /*~holds*/
         };
 
         vec4 spine_(int sample_, int part) {
@@ -112,9 +114,12 @@ pub fn spine() -> shade.Piece {
           s.side = normalize(s.side - s.along * dot(s.side, s.along));
           s.flex = m.x;
           s.open = m.z;
+          /*~looks*/
           s.radius = mix(s0.w, s1.w, f) * (0.28 * smoothstep(-0.0001, 0.012, s.age) + 0.72 * smoothstep(0.0, 1.0, s.age / max(m.y, 1e-5)));
           s.at = moved(s.at, s.flex, passed);
           return s;
         }
         """)
+    if rot.ON { return taught(move p, [rotting()], [("holds", "vec4 rot; float back;"), ("looks", "s.rot = mix(limb_(i), limb_(i + 1), f); s.back = spine_(f < 0.5 ? i : i + 1, 2).w; slack_ = slacks(s.rot);")]) }
+    p
 }

@@ -1,0 +1,59 @@
+// A death that somebody started with a finger.
+namespace rot
+
+test "on a plant rot begins where it was touched, at the root, in the middle and at a tip" {
+    for subject in [growth.VINE, growth.STUMP] {
+        for seed in [1u32, 9] {
+            let p = growth.grow(subject, seed)
+            for way in 0..ways() {
+                let spots: Vec<(u32, f32)> = [(0, 0.0)]
+                for i in [3u64, p.axes.len() / 2, p.axes.len() - 1] { for u in [0.0f32, 0.5, 1.0] { spots.push((i.to_u32(), growth.mix(p.axes[i].base, p.axes[i].end(), u))) } }
+                for spot in spots {
+                    let from = Place { at: p.at(spot.0, spot.1).at, axis: spot.0, sap: spot.1 }
+                    let r = die(way, p, Cause { from: .Some(from), ..begun(1.0, seed) })
+                    let far = along_sap(p, from)
+                    // Wood that was dead before may have nothing left to die. Then it begins in what lives nearest to there.
+                    let (first, begins, nearest) = (NEVER, 99.0f32, 99.0f32)
+                    for k in 0..far.len() {
+                        let taken = r.limbs[k].decay.taken
+                        if taken > 1.0 { continue }
+                        nearest = std.num.min(nearest, far[k])
+                        if taken < first {
+                            first = taken
+                            begins = far[k]
+                        }
+                    }
+                    assert first < 0.15
+                    assert begins < nearest + 0.05
+                }
+            }
+        }
+    }
+}
+
+test "in a field rot begins on the ground that was touched, and nowhere else" {
+    let p = growth.grow(growth.FIELD, 1)
+    for way in 0..ways() {
+        for at in [[0.0f32, 0.0, 0.0], [0.9, 0.1, -0.6], [-1.1, 0.0, 0.5]] {
+            let starts = die(way, p, Cause { from: .Some(Place { at, axis: 0, sap: 0.0 }), ..begun(1.0, 1) }).blight.starts
+            assert std.f32.hypot(starts[0][0] - at[0], starts[0][1] - at[2]) < 0.001 && starts[0][2] < 0.1
+            for k in 1..4 { assert starts[k][2] == NEVER }
+        }
+    }
+}
+
+test "a finger finds the stump where it lies by then, and as it stood before" {
+    let p = growth.grow(growth.STUMP, 1)
+    for way in 0..ways() {
+        let r = die(way, p, begun(1.0, 1))
+        let (before, after) = (r.sunken(p, 0.0), r.sunken(p, 1.0))
+        assert before.places.len() == p.hull.places.len()
+        assert after.places.len() == p.hull.places.len()
+        for i in 0..p.hull.places.len() {
+            let stood = growth.three(p.hull.places[i])
+            assert growth.length(growth.sub(growth.three(before.places[i]), stood)) < 0.0001
+            assert r.caves[i].yields + r.caves[i].takes > 1.0 || growth.length(growth.sub(growth.three(after.places[i]), r.caves[i].to)) < 0.001
+            assert after.places[i][3] == p.hull.places[i][3]
+        }
+    }
+}

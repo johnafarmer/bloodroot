@@ -1,8 +1,8 @@
 # Third-party notices
 
-Bloodroot contains work by others. Each part is listed with where it is, who made it and its license. "The built files" are `bloodroot.wasm`, `bloodroot.js` and `bloodroot.html` in `dist/`.
+Bloodroot contains work by others. Each part is listed with where it is, who made it and its license. "The built files" are all files in `dist/`.
 
-- **Bellota Text**, the letters of the page, cut down to the characters it needs: `web/page/bellota-400.woff2`, `web/page/bellota-700.woff2` and `dist/bloodroot.html`. https://github.com/kemie/Bellota-Font
+- **Bellota Text**, the letters of both pages, cut down to the characters they need: `web/page/bellota-400.woff2`, `web/page/bellota-700.woff2`, `dist/bloodroot.html` and `dist/blood-rot.html`. https://github.com/kemie/Bellota-Font
   Copyright 2019 The Bellota Project Authors. SIL Open Font License 1.1, whole in `web/page/OFL.txt`. No font name is reserved.
 - **Blood**, library and runtime code compiled into the built files. https://github.com/anomalyco/blood
   Copyright (c) 2026 Anomaly. MIT License.
@@ -14,7 +14,7 @@ Bloodroot contains work by others. Each part is listed with where it is, who mad
   Copyright (c) 2014 David Hoskins. MIT License.
 - **PCG**, the step and the mixing in `growth/chance.blood`, in the built files. `dice` in `body/forces.blood` and `body/luck.blood` is pcg3d, which Mark Jarzynski and Marc Olano made from it for "Hash Functions for GPU Rendering". https://www.pcg-random.org/ and https://jcgt.org/published/0009/03/02/
   Copyright (c) 2014-2017 Melissa O'Neill and PCG Project contributors. MIT License.
-- **xxHash**, the last mixing step, as `mixed` in `medium/grain.blood`, and two of its prime numbers in `growth/noise.blood`, in the built files. https://github.com/Cyan4973/xxHash
+- **xxHash**, the last mixing step, as `mixed` in `medium/grain.blood`, and two of its prime numbers in `growth/noise.blood` and `web/rot/chance.js`, in the built files. https://github.com/Cyan4973/xxHash
   Copyright (c) 2012-2021 Yann Collet. BSD 2-Clause License.
 
 ## MIT License

@@ -1,0 +1,19 @@
+namespace medium
+
+test "with rot left out no program asks for it, and a frame has no room for it" {
+    assert !rot.ON
+    let book = shade.Book.new()
+    let all: Vec<str> = [book.join(whole()), book.join(gather()), book.join(drawn()), book.join(tufts()), book.join(finish()), book.join(cast())]
+    let shapes = body.shapes()
+    for i in 0..shapes.len() {
+        all.push(book.join(shapes[i]))
+        all.push(book.join(surface(i.to_u32())))
+    }
+    for text in all {
+        // What `s_rot`, the places of a frame and the pictures of a death are called on the card.
+        for name in ["s_rot", "o_rot", "o_loose", "o_turn", "blight", "dyes", "starts", "t4_caves", "t7_limbs", "time.z", "time.w"] { assert !text.contains(name) }
+    }
+    let p = body.places()
+    assert p.dyes == 0 && p.starts == 0 && p.blight == 0
+    assert p.words == p.origins + body.CHANGES * 4
+}

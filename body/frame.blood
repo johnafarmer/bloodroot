@@ -18,6 +18,10 @@ pub struct Places {
     pub mediums: u32
     pub screen: u32
     pub origins: u32
+    /// Only where rot is known.
+    pub dyes: u32
+    pub starts: u32
+    pub blight: u32
     pub words: u32
 }
 
@@ -34,8 +38,11 @@ fn written() -> (shade.Block, Places) {
     let mediums = b.four("mediums")
     let screen = b.four("screen_")
     let origins = b.fours("origins", CHANGES)
+    let dyes = if rot.ON { b.fours("dyes", 4) } else { 0 }
+    let starts = if rot.ON { b.fours("starts", 4) } else { 0 }
+    let blight = if rot.ON { b.fours("blight", 2) } else { 0 }
     let words = b.words
-    (b, Places { lens, sun_lens, eye, sun, time, wind, touch, front, mediums, screen, origins, words })
+    (b, Places { lens, sun_lens, eye, sun, time, wind, touch, front, mediums, screen, origins, dyes, starts, blight, words })
 }
 
 pub fn places() -> Places { written().1 }

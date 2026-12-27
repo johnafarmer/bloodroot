@@ -35,7 +35,7 @@ fn rolls() -> shade.Piece {
 //   a sliver of paper is left.
 // - `dab`: The ink of day or of night.
 fn washes() -> shade.Piece {
-    shade.piece("washes", [rolls()], shade.Glsl"""
+    let p = shade.piece("washes", [rolls()], shade.Glsl"""
         vec3 wash(vec3 c, vec3 ink, float d, float pool) {
           float in_ = smoothstep(0.0, 0.010, d), rim = exp(-max(d, 0.0) * 70.0) + 0.35 * exp(-max(d, 0.0) * 16.0);
           return mix(c, ink * (1.14 - 0.34 * pool - 0.16 * rim) + 0.05 * (1.0 - pool) * (1.0 - 0.6 * push[3].z), in_ * (0.90 + 0.1 * rim));
@@ -111,4 +111,8 @@ fn washes() -> shade.Piece {
           return c * (0.94 + 0.1 * grain) + 0.030 * (grain - 0.35) * n;
         }
         """)
+    if rot.ON { return withers(move p, [cold()], [
+        ("float d, float pool) {", DRIES),
+    ]) }
+    p
 }

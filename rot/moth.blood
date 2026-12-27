@@ -1,0 +1,136 @@
+// Moths: four fallen leaves close like a book and get up. Each rides on the tip of a stem that is too thin to be seen, and that stem is its flight, so any moment of it can be
+// drawn alone like everything else. `moth` in body/moth.blood folds its wings and moves it by the clock.
+namespace rot
+
+/// How long a body is, beside a wing.
+pub const BODY: f32 = 0.76
+/// How far forward a wing points, for the fore and the hind ones.
+pub const SWEPT: [f32; 2] = [0.56, -0.92]
+/// The stem of a flight has so many samples. It stays on the first two while the wings close.
+pub const FLIGHT: u32 = 16
+
+/// Somewhere to sit: a place, which way is away from it, and how far the wind moves it.
+@derive(Copy)
+pub struct Perch {
+    pub at: [f32; 3]
+    pub out: [f32; 3]
+    pub flex: f32
+}
+
+/// One moth that gets up at `from` on the ground at `birth` and has come to its perch after `takes`. Its wings are leaves: the size, the form and the number of each, fore ones first.
+pub fn Rot.moth(mut r: Rot, from: [f32; 3], to: Perch, wings: [growth.Organ; 4], birth: f32, takes: f32, mut c: growth.Chance) {
+    let axis = r.after.begin(SPROUT, growth.NONE, 0.0, 1.0)
+    let way = growth.sub(to.at, from)
+    let aside = growth.unit([-way[2] - 0.01, 0.0, way[0]])
+    let bow = c.between(-0.30, 0.30)
+    for k in 0..FLIGHT {
+        let u = std.num.max(k.to_f32() - 1.0, 0.0) / (FLIGHT - 2).to_f32()
+        // Up first and then in, by a way of its own.
+        let at = growth.add(growth.blend(from, to.at, std.f32.smoothstep(0.0, 1.0, u)), growth.scale(to.out, 0.22 * std.f32.sin(u * std.f32.PI)))
+        at = growth.along(at, aside, bow * std.f32.sin(u * std.f32.PI) + 0.05 * std.f32.sin(u * 9.42))
+        let moment = if k == 0 { birth } else { birth + 0.05 + (takes - 0.05) * u }
+        r.after.lay(growth.Sample { at, birth: moment, side: aside, radius: 0.0, flex: to.flex * u * u, swell: 0.1, open: 1.0, lean: 0.0 })
+    }
+    // Head up and back outward, askew, so that most are seen a little from the side.
+    let back = growth.unit(growth.along(to.out, growth.unit(growth.cross([0.0, 1.0, 0.0], to.out)), c.between(-1.0, 1.0)))
+    let head = growth.unit(growth.flat([c.between(-0.45, 0.45), 1.0, c.between(-0.45, 0.45)], back))
+    let o = growth.Organ { kind: FUR, axis, sap: (FLIGHT - 1).to_f32(), birth, span: takes, size: wings[0].size * BODY, toward: head, face: back, off: [0.0, 0.0, 0.0], seed: c.part(), form: 0.0, open: 1.0 }
+    for i in 0..3 { r.after.hang(growth.Organ { form: i.to_f32(), ..o }) }
+    for i in 0..4 { r.after.hang(growth.Organ { kind: WING, size: wings[0].size, seed: wings[i].seed, form: wings[0].form + 4.0 * i.to_f32(), ..o }) }
+}
+
+/// Where a leaf hung, on what is left of its stem.
+fn Rot.perch(r: Rot, p: growth.Plant, o: growth.Organ) -> Perch {
+    let s = p.at(o.axis, o.sap)
+    let out = growth.unit([o.toward[0] + o.off[0] * 3.0, 0.25, o.toward[2] + o.off[2] * 3.0])
+    Perch { at: growth.along(r.lies(p, o.axis, o.sap), out, s.radius + 0.012), out, flex: s.flex }
+}
+
+/// Gives a plant back what it dropped: four leaves of one size to a moth, and most sit down where leaves hung. The first gets up at `first` and the last at `last`, and each `takes`
+/// so long. Where there were no leaves they come out of the bark and the grass. Call it when all leaves have been let go.
+pub fn Rot.moths(mut r: Rot, p: growth.Plant, why: Cause, mut c: growth.Chance, first: f32, last: f32, takes: f32) {
+    let hung = [i for i in 0..p.organs.len() if p.organs[i].kind == growth.LEAF && p.organs[i].birth + p.organs[i].span <= why.grown]
+    // The smallest would make no wing that anybody sees.
+    let leaves = [i for i in hung if p.organs[i].size > 0.12 && r.falls[i].lets_go < last]
+    // In the order they fell, and among a dozen that fell together by size, so that the wings of a moth match.
+    leaves.sort_by() { a, b => if r.falls[a].lets_go < r.falls[b].lets_go { .Less } else if r.falls[a].lets_go > r.falls[b].lets_go { .Greater } else { .Equal } }
+    for from in 0..leaves.len() / 12 {
+        let dozen = leaves.slice(from * 12, from * 12 + 12)
+        dozen.sort_by() { a, b => if p.organs[a].size > p.organs[b].size { .Less } else if p.organs[a].size < p.organs[b].size { .Greater } else { .Equal } }
+        for k in 0..12 { leaves[from * 12 + k] = dozen[k] }
+    }
+    let taken: Vec<[f32; 3]> = []
+    let many = leaves.len() / 4
+    for m in 0..many {
+        // Somewhere no other sits yet. Who finds nothing stays a leaf.
+        let found = false
+        let to = r.perch(p, p.organs[hung[(c.part() * hung.len().to_f32()).to_u64()]])
+        for _ in 0..60 {
+            found = to.at[1] > r.floor(p, to.at) + 0.12
+            for t in taken { if growth.length(growth.sub(t, to.at)) < 0.08 + 0.60 * p.organs[leaves[m * 4]].size { found = false } }
+            if found { break }
+            to = r.perch(p, p.organs[hung[(c.part() * hung.len().to_f32()).to_u64()]])
+        }
+        if !found { continue }
+        taken.push(to.at)
+        // The ground they lie on, together, as the wings they will be.
+        let lead = r.falls[leaves[m * 4]]
+        let nose = growth.unit([-to.out[0], 0.0, -to.out[2]])
+        let right = growth.cross(nose, [0.0, 1.0, 0.0])
+        let birth = first + (last - first) * flushes(m.to_f32() / many.to_f32(), 8.0)
+        for i in 0..4 { birth = std.num.max(birth, r.falls[leaves[m * 4 + i]].lets_go + r.falls[leaves[m * 4 + i]].takes + 0.02) }
+        let from = growth.add(lead.lands, [0.0, 0.008, 0.0])
+        for i in 0..4 {
+            let leaf = leaves[m * 4 + i]
+            let swept = SWEPT[i / 2]
+            let f = r.falls[leaf]
+            f.lands = from
+            f.bed = lead.bed
+            f.toward = growth.add(growth.scale(right, std.f32.cos(swept) * (if i % 2 == 0 { 1.0 } else { -1.0 })), growth.scale(nose, std.f32.sin(swept)))
+            f.face = [0.0, 1.0, 0.0]
+            f.curls = 0.0
+            f.decay.held = birth - 0.10
+            f.given = birth + 0.02
+            r.falls[leaf] = f
+        }
+        r.moth(from, to, [p.organs[leaves[m * 4]], p.organs[leaves[m * 4 + 1]], p.organs[leaves[m * 4 + 2]], p.organs[leaves[m * 4 + 3]]], birth, takes, mut c)
+    }
+    if p.axes.len() == 0 { r.strays(p, why, mut c, 80, 0.072, first, last, takes) } else if r.hollow { r.strays(p, why, mut c, 26, 0.17, first, last, takes) } else if many == 0 { r.strays(p, why, mut c, 3, 0.13, first, last, takes) }
+}
+
+/// `many` moths that no leaf was for, with wings `size` long. They come out from under the bark of a stump and sit on it, or up from the soil to a pole that is still bare. In a field
+/// each comes out of the dead grass and sits at the top of a dry stalk, which had grown while the grass still stood.
+fn Rot.strays(mut r: Rot, p: growth.Plant, why: Cause, mut c: growth.Chance, many: u32, size: f32, first: f32, last: f32, takes: f32) {
+    let field = p.axes.len() == 0
+    let taken: Vec<[f32; 3]> = []
+    for _ in 0..many {
+        let from = r.remains(p, why, mut c, 1.0)
+        // Two that sat together would look like one of something else.
+        if field && taken.any({ t => growth.length(growth.sub(t, from)) < 0.30 }) { continue }
+        taken.push(from)
+        let to = Perch { at: from, out: [0.0, 1.0, 0.0], flex: 0.0 }
+        // Far off they are larger, like everything in a field.
+        let large = if field { 1.0 + 0.14 * growth.length(from) } else { 1.0 }
+        if field {
+            let high = c.between(0.12, 0.46)
+            let thick = 0.0030 * large
+            let lean = growth.unit(growth.along([0.0, 1.0, 0.0], growth.ahead(c.between(0.0, std.f32.TAU)), c.between(0.05, 0.40)))
+            let _ = r.sprout(from, lean, high, [thick, thick * 0.9, thick * 0.8, thick * 0.6], 0.04, 0.10)
+            to = Perch { at: growth.along(from, lean, high), out: growth.unit([c.between(-1.0, 1.0), 0.5, c.between(-1.0, 1.0)]), flex: 0.0 }
+        } else if !r.hollow {
+            let s = p.at(0, c.between(0.25, 1.0))
+            let out = growth.unit(growth.add(growth.ahead(c.between(0.0, std.f32.TAU)), [0.0, 0.12, 0.0]))
+            to = Perch { at: growth.along(s.at, out, s.radius + 0.012), out, flex: 0.0 }
+        } else {
+            let k = (c.part() * p.hull.places.len().to_f32()).to_u64()
+            let at = r.caves[k].to
+            if p.hull.skins[k][3] != 0.0 || at[1] < 0.16 { continue }
+            let out = growth.unit([at[0], 0.12, at[2]])
+            from = growth.along(at, out, -0.06)
+            to = Perch { at: growth.along(at, out, 0.045), out, flex: 0.0 }
+        }
+        let long = size * large * c.between(0.8, 1.15)
+        let o = growth.Organ { kind: WING, axis: 0, sap: 0.0, birth: 0.0, span: 1.0, size: long, toward: to.out, face: to.out, off: [0.0, 0.0, 0.0], seed: c.part(), form: c.between(-0.2, 0.9), open: 1.0 }
+        r.moth(from, to, [o, growth.Organ { seed: c.part(), ..o }, growth.Organ { seed: c.part(), ..o }, growth.Organ { seed: c.part(), ..o }], first + (last - first) * flushes(c.part(), 6.0), takes, mut c)
+    }
+}

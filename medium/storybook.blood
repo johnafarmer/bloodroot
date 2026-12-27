@@ -14,7 +14,7 @@ fn page() -> shade.Piece { shade.piece("page", [], "const vec3 PAPER = vec3(0.98
 // - Over a meadow the washes follow the hills and its clumps, and the pen only picks out blades close by.
 // - Wet pigment is darker and gathers along the front.
 fn storybook() -> shade.Piece {
-    shade.piece("storybook", [place(), page()], shade.Glsl"""
+    let p = shade.piece("storybook", [place(), page()], shade.Glsl"""
         float weight(Place p) {
           float size = smoothstep(1.5, 11.0, p.wide);
           if (p.kind == MOSS || p.kind == THREAD) return 0.25 * smoothstep(3.0, 9.0, p.wide);
@@ -70,6 +70,7 @@ fn storybook() -> shade.Piece {
             into = mix(into, vec3(0.86, 0.90, 0.42), on); cool = mix(cool, vec3(0.34, 0.60, 0.62), on);
             run = mix(run, smoothstep(0.45, 0.85, p.land.y + 0.25 * p.open), on);
           }
+          /*~rots*/
           float light = p.sun_ * (0.35 + 0.65 * p.lit);
           if (!stem && p.sun_ < 0.0) light = 0.42 * p.thin * p.lit * -p.sun_ + 0.05;
           light = light * 0.8 + 0.25 * max(p.open, p.cover) + (g.a - 0.4) * 0.04 + (g.r - 0.5) * 0.22;
@@ -95,10 +96,13 @@ fn storybook() -> shade.Piece {
             ink = max(p.rib * 0.95 * smoothstep(2.0, 8.0, p.wide), smoothstep(0.12, 0.6, p.vein) * 0.70 * smoothstep(4.0, 12.0, p.wide) * smoothstep(0.25, 0.42, f.r + 0.25 * second));
             if (p.kind == BLADE) ink = p.rib * 0.4;
           }
+          /*~lines*/
           c = mix(c, INK, clamp(ink, 0.0, 1.0) * 0.86);
           return mix(c, c * vec3(0.62, 0.66, 0.86), smoothstep(0.72, 0.98, wet) * 0.8);
         }
         """)
+    if rot.ON { return body.taught(move p, [decay_storybook(), moon()], [("rots", "storybook_rot(p, wash, into, cool, run);"), ("lines", "c = storybook_lines(p, c, ink) * moonlit();")]) }
+    p
 }
 
 // Notes on its text, which travels to the card without them:

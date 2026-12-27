@@ -92,13 +92,29 @@ pub fn paint(mut list: stage.List, b: body.Body, frame: [f32]) {
     let nothing = [0.0f32, 0.0, 0.0, 0.0]
     let squares = used(frame, PIXEL)
     let bare = tufted(b, frame)
-    if !bare {
+    // The dead ground of such a meadow and the new life on it are lit like everything else.
+    if !bare || rot.ON && frame[(body.places().time + 2).to_u64()] > 0.0 {
         list.pass(SHADED, stage.DEEP)
-        b.draw(mut list, CAST, 1.0, false)
+        b.draw(mut list, CAST, 1.0, bare)
     }
-    list.pass(ROUGH, stage.COLOR + stage.DEEP)
     list.bind(5, GRAIN)
     list.bind(6, SHADE)
+    if rot.ON {
+        // What is clear shows what stands behind it, whatever order both are drawn in. So that is painted first, and read from the sheet that the whole picture gets afterwards.
+        list.bind(8, LOOK)
+        if b.is_clear(frame) {
+            list.pass(ROUGH, stage.COLOR + stage.DEEP)
+            b.only(mut list, 1.0)
+            b.draw_behind(mut list, PAINT)
+            if used(frame, LIVING) && b.subject != growth.FIELD {
+                b.only(mut list, 2.0)
+                b.draw_glow(mut list, PAINT)
+            }
+            list.settle(ROUGH, SHEET, stage.COLOR)
+            b.only(mut list, 0.0)
+        }
+    }
+    list.pass(ROUGH, stage.COLOR + stage.DEEP)
     b.draw(mut list, PAINT, 0.0, bare)
     list.settle(ROUGH, SHEET, stage.COLOR + stage.DEEP)
     list.shrink(LOOK)
