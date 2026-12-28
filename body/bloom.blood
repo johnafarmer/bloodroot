@@ -91,6 +91,7 @@ fn bloom() -> shade.Piece {
           vec2 row = row_(n_, rows_(long_ * points));
           float v = row.x;
           long_ *= 1.0 - smoothstep($SEEDS_END * 0.8, $SEEDS_END, far_);
+          /*~wisp*/
           vec3 side = normalize(cross(along, vec3(0.31, 0.2, 0.93))), out_ = side * cos(a) + cross(along, side) * sin(a);
           vec3 to = normalize(along + out_ * (0.32 + 0.3 * l.z) * ripe), over = normalize(cross(to, out_)), n = cross(over, to);
           float half_ = max(long_ * 0.17 * sin(3.14159 * pow(v, 0.8)), n_ > 0 ? far_ * eye.w / screen_.y * 0.6 * row.y : 0.0), strip = 1.0 - smoothstep($STRIP, $STRIP * 1.5, 0.34 * long_ * points);

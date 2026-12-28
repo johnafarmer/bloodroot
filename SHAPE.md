@@ -32,12 +32,23 @@ What of it is drawn, and how finely, follows from the picture:
 
 - **`body/patch.blood`** works out once, when a field is made, which numbers have something standing there, and sorts them into small patches and by length. `body/luck.blood` says in Blood what `blade` and `chances` say to the card. Where one of them changes, the other has to follow, or blades go missing.
 - **`body/meadow.blood`** leaves out the patches nobody sees and picks a net for the rest by how many points long and wide a thing is on the canvas. Shade is drawn only where it falls into the picture. Neighbouring or not, all that need the same net go in one draw, so a grown field takes tens of draws.
+- **Blades and soil have paint of their own** (`medium/coat.blood`), because they cover nearly all of the picture and a chip pays for the whole paint at every point, whatever stands there. It is the same text for one medium alone, living, storybook or the grass under clouds, without what other kinds and other mediums need, and halves what a meadow takes. It is asked for with the first picture that could use it and drawn with once the card has it. Until then, during a change and in pixel art, the paint for all of a field does it, and nobody sees which of the two it was. `coats` in `body/meadow.blood` says what belongs to it. It is one program because each new one is a wait: two made a page stand still for half a second when a field was seen for the first time.
 - **Nothing jumps.** The card works out for every blade, seed and petal how many rows it needs, and that is no whole number. The last row slides into the tip and is gone just when the next rougher net will do, and a fold flattens before its middle line is left out. So a net only has to be fine enough, and which one it is cannot be seen.
 - **Where a blade would be thinner than a point,** fewer blades of each tuft stand, each as much wider. One that is left out has thinned to nothing first.
 
 Every picture is a pure function of the life time, the clock, the wind, the touch and the list of changes. Nothing may remember the frame before.
 
 What does not move holds still. No chance is drawn anew from one frame to the next, and nothing hand-made is tied to the screen but the paper and the squares. The pen's pressure lies on the skin of a leaf and travels with it. The squares of pixel art lie still on the screen, so wind and touch move a place there by whole squares (`squared` in `body/forces.blood`), and the life, the death and the camera go on in 128 held drawings (`App.held`). `tools/steady.mjs` shows whether it is so.
+
+### How long a picture lasts
+
+Nothing is drawn because a screen refreshes. `bloodroot_draw` and `bloodroot_sky_draw` answer for how many seconds the picture will do, and `web/bloodroot.js` asks for the next one after that.
+
+- **The plant** (`App.lasts` in `view/app.blood`): no time at all while anything swings, runs or changes, a thirtieth of a second in a breeze, and until the next drawing where a medium holds its drawings, 12 a second in a storybook and 8 in pixel art. For good where nothing moves.
+- **The air** (`Sky.draw` in `view/sky.blood`): a fifteenth where grass bends, a quarter where only a wash dries. `follow` in `web/plant.js` draws it at once, in the same moment as the plant, when any number of the scene or the night has changed. So nothing slides against anything else.
+- **The element** never draws sooner than after about a sixtieth of a second, whatever the screen does, and always on a refresh. Its clock is the real one, so a slower pace is never slower wind. Whatever a hand or a script does asks for a picture at once and does not wait for the breeze.
+
+This decides only when a picture is drawn. What it shows still follows from its clock alone.
 
 ## A dying plant
 
@@ -77,13 +88,41 @@ What flies or rises rides on the tip of a stem that is too thin to be seen, so i
 | `s_who` | The kind (`THREAD` is the crown of threads in a flower, `STAR` a small white petal, `CAP` a mushroom with its foot at 0 to 0.45 along and its gills at 0.45 to 0.6), numbered in `growth/plant.blood`, and a number from 0 to 1 of its own, or the axis. |
 | `s_rot` | Only where rot is known. How long ago rot reached this place, on the clock of the death: below 0 it has not come yet. Then 0 dry to 1 wet, how much of the flesh between the veins is gone, and how much the new life has taken hold here. At `rot` 0, and in the new life itself, the first is -1. In the new life the last is 1. |
 
-`medium_at(s_passed, seam)` answers the medium of a place and how near it lies to the front. Every medium reads the same names. A body never asks which medium paints it, except in `moved`, because each medium answers wind in its own way.
+`medium_at(s_passed, seam)` answers the medium of a place and how near it lies to the front. Every medium reads the same names. A body never asks which medium paints it, except in `moved`, because each medium answers wind in its own way, and where [clouds](#clouds) take the place of leaves.
 
 How each medium paints rot is in a file of its own: `medium/decay_living.blood`, `decay_storybook.blood` and `decay_pixel.blood`. Each has `<medium>_bare`, whether nothing is left of a point, and `<medium>_rot`, what has become of its colors before the light falls on them. `medium/decay.blood` holds what they share. `<medium>_left` says how much of a point is there where it has gone clear. They read `s_rot` and the dyes and never ask which way is running. What is wet has a hand of its own in each: pale skins and clear bells in tissue, washes that run to the tip and ink that creeps on paper, and `pixel_wet` in squares. The bells above a meadow of squares are drawn by `medium/tufts.blood`. Pixel art takes the nearest color of its ramps for the dead, in `grave_colors`, so a dye never brings a color of its own there.
 
 What is clear lets through what stands behind it, whatever order the two are drawn in. So `medium.paint` first draws the new life, the stems and the ground alone, with all that is clear left out, while `wind.w` is 1. `medium/surface.blood` reads that picture behind each clear point. In living tissue a second look adds up the light that every skin holds, so where skin lies over skin it is brightest. Everywhere else two clear skins behind each other look like one. A way in which nothing gets clear pays nothing for it. The edge of what is eaten down to lace is as soft as a point: it takes only a part of a point's samples, so what stands behind it shows. No way should have both on one leaf: where a clear skin is laced as well, those samples show in it as a pattern of dots.
 
 `medium/moon.blood` is the light of the dark side, the same for every way. In the first half of a death a plant's day goes over to a cool moon: light in living tissue, blue paper in the storybook, and in pixel art one other color for each color of the ramps. By night a meadow lies in a green moon already. As it dies that one goes grey and cool instead, and what is drawn by hand no longer turns toward blue. The dyes are what an eye would see by day.
+
+## Clouds
+
+`cloud` is the fourth medium, and no paint on a surface. Stems, wood, tendrils, roots and soil are painted as living tissue in it. Leaves shut themselves into buds again (`clouded_shapes` in `body/cloud.blood`), and clouds hang where they were. The petals of a flower go up in a ring of cloud with a little of their color, round its real heart.
+
+- **A `Puff`** (`growth/puffs.blood`) is one soft ball that hangs from an axis as an organ does, with a birth and a span of its own. `Plant.puffs` works all of them out from the leaves and petals. A large leaf gets a cloud, built from a broad foot up to its towers, each a little later than the one below. Leaves close to one swell it, and small ones and those that find no room keep a wisp that lies along its stem. The young oaks of the stump go up bare and share one crown (`growth/crown.blood`): a level foot that all of them reach, and a tower over the tallest. Mist lies in shreds along each frond and unrolls with it, and a small ring of cloud stands behind each white flower. Nothing hangs before the heart of a flower, nor would strong wind carry it there (`hides`). Each puff comes out of its bud on a thread of mist that curls, and a full cloud draws that thread in; the towers come out of the body below them. `whole` says how much of a cloud a puff ever becomes, and `loose` how far it trails in the wind.
+- **The volume** (`body/cloud.blood`) is a block of steps in the world that holds the whole plant, lying slice by slice on one picture. With every frame all puffs are added up in it, so neighbors melt into one body. It also holds how far wind, touch and growth have carried each place, and how large its puffs are, so any place knows how deep it lies in a cloud (`deep_in`). Lumps stand on lumps there, four kinds, each about half as large and half as high as the one before. No lump stands out farther than its puff reaches (`OUT`), or the puff would end in a straight cut. They ride on the cloud, and rise and roll through it slowly by the clock.
+- **The light** is a second volume with half as many steps: how much cloud lies between a place and its light, the sky and the ground. `lamp` in `body/cloud.blood` says where that light is: the sun by day, and by night a moon behind the plant, so that only crowns catch it and the bellies stay dark. Stems and soil read it too, so they stand in the shade of the clouds.
+- **The way to the eye** (`medium/mist.blood`) is walked at half the size of the picture. For each of its points two clouds are kept, the one before the nearest thing there and the one before the farthest. `joining` picks between them for every point of the real picture, so a stem that crosses a cloud keeps a clean edge.
+- **`night`** turns them to a storm: charcoal with a silver edge where the moon catches it, rain that falls to the soil, and lightning deep inside a cloud, against which its lumps stand dark. `strike` in `view/storm.blood` works out from the clock alone where and when, at most twice in a second and never without wind.
+
+- **A change** to cloud and back takes its time behind the front (`airs` in `body/cloud.blood`, `airing` in `medium/seam.blood`). Leaf to cloud: cold light runs ahead in the veins, the leaf pales and shuts itself into its bud, and before it is shut a wisp leaves it and builds. Cloud to leaf: the cloud is drawn in first, and the leaf unrolls pale out of the last of it. A front is over only when the last leaf has done that (`AIRING`).
+
+`medium/cloud.blood` says in which order this is drawn. As long as no cloud is in a frame, the other mediums are drawn by their own programs. What only clouds need is made once, when somebody asks for it: `bloodroot_ready` and `bloodroot_sky_ready` in `view/doors.blood` hand the programs to the card, which makes them side by side while the plant goes on, and answer 1 once a change could begin without a wait. Where nobody asks, all of it is made with the first frame that has a cloud. The build that knows rot has no cloud: `rot.ON` leaves it out, and `web/plant.js` does not offer its name there.
+
+### The clouds of a field
+
+A field has nothing in memory, and its clouds are worked out from numbers too. They belong to the grass. The blades of the first plant let out the first wisps, shreds with a tail along the wind, and tufts spread on the tips of the stalks as the meadow does and dissolve again. Then clouds gather in drifts drawn out along the wind, with open grass between: thin mist among the tips, and where it is thickest heaps with a level foot down in the grass, a few of them towers. Blades and flowers stand in them and look out.
+
+- **Where they gather** is said by `banks` in `body/drift.blood`, and once more in Blood by `gathers` in `body/luck.blood`, so that lightning strikes where clouds are.
+- **The map** (`body/drift.blood`) lies on the ground and stands in for the volume, because a field is wide and its clouds are low. For each place it holds how high the cloud stands above its foot, how much there is and where the foot lies, and in a second picture how far wind and a finger have carried it and how grown it is. A cloud is heaped from domes. Their heights are added up as powers (`HEAPED`), so the highest one counts and there is a fold where two meet. The map is evenly fine round the first plant and rougher the farther out, where all things in a field are larger, and it opens with the meadow. It never moves with the camera, so nothing in it crawls. It knows one foot for a place, so no cloud may hang over another. A card adds up three numbers of a picture and never the fourth.
+- **The way to the eye** (`roving` in `medium/drift.blood`) goes over that map through the low layer the clouds hang in, with steps that get longer with the distance. Clear air is passed in long steps, by a smaller copy of the map, and inside a cloud the steps are short. The lumps on a cloud and the light in it are those of a plant's clouds (`heaping` and `shining` in `medium/mist.blood`). `lamp` in `body/drift.blood` says where the light is: the sun by day, more from the side than it falls on a blade, and a moon behind the meadow by night.
+- **Blades in a cloud** are often thinner than a point. `joining_drift` gives each point of the real picture the cloud before what is near in it and the cloud before what is far, by how much of each there is.
+- **The shade** on the grass is worked out once a picture, for each place on the ground (`falling`), and every blade looks it up.
+- **Far off** clouds thin out by the same measure as the living grass (`clear_`), so both go over into the air behind.
+- **Night** comes over a meadow in the finish. Under clouds it is a storm and dark already, so such a point carries a trace in the last number of `about` (`AIRY`), and the finish leaves it alone. Rain falls out of the dark above, and `strike_low` in `view/storm.blood` says where a flash lights the clouds from inside.
+
+What only a field needs is made when cloud first comes over one.
 
 ## Changes of medium
 
@@ -106,9 +145,10 @@ An air is a place. `view/world.blood` follows the line of sight of the plant's o
 | File | Holds |
 | --- | --- |
 | `clearing.blood`, `washes.blood`, `tiles.blood` | The airs of living, storybook and pixel, each with its ground: soil of the plant's own color round its foot, its shade, then moss and grass. |
-| `undergrowth.blood` | What stands on that ground: blades, strokes of a pen, tufts of squares, and fireflies at night. It has a depth of its own, so this canvas asks for one. |
+| `open_air.blood` | The air of clouds, in programs of its own: a high pasture that ends at a brow, with five ranges behind it that go down into the mist. By day light falls through broken cloud, shadows wander over the land, and the sky is deep, so that a white plant stands out. By night a storm front hangs over the same land, with one cold gap for the moon. `far_strike` is lightning far behind the horizon: once in eleven seconds at most, softly, and never without wind. |
+| `undergrowth.blood` | What stands on that ground: blades (under clouds too, in the light there), strokes of a pen, tufts of squares, and fireflies at night. It has a depth of its own, so this canvas asks for one. |
 
-Each air is there by day and by night. `night` goes from 0 to 1 with every picture, so dusk can fall while somebody looks. The light comes from where the plant's own light comes from. The vine and the stump are never told what time it is: at night they stand where the moon falls through the leaves. Only a meadow, which fills the picture, is dimmed: `medium/night.blood` does it point by point, each in the way of its own medium, so two that share it are as dark as each is alone. `moon` in `web/plant.js` says how much of it is night. The air behind a living meadow lies in the same `dusk`, which `medium/night.blood` gives to both.
+Each air is there by day and by night. `night` goes from 0 to 1 with every picture, so dusk can fall while somebody looks. The light comes from where the plant's own light comes from. The vine and the stump are never told what time it is, but for their clouds: at night they stand where the moon falls through the leaves. Only a meadow, which fills the picture, is dimmed: `medium/night.blood` does it point by point, each in the way of its own medium, so two that share it are as dark as each is alone. `moon` in `web/plant.js` says how much of it is night. The air behind a living meadow lies in the same `dusk`, which `medium/night.blood` gives to both.
 
 ## To add a plant, a medium or a way to rot
 
@@ -137,15 +177,17 @@ A medium:
 5. `medium/easel.blood`: its number, and a word in `tufted`, or a meadow that is all in it has no blades.
 6. `medium/seam.blood`: only if it changes in whole squares, as pixel art does. Every other one takes the soft front.
 7. `medium/finish.blood` and `medium/night.blood`: only if it needs a pass of its own or another night. By `about`, a meadow with ink is dimmed as a storybook, one in squares as pixel art, and any other as living.
-8. `view/app.blood`: only if it holds its drawings, in `held_moment`.
+8. `view/app.blood`: only if it holds its drawings, in `held_moment` and `breezes`. `Sky.draw` says how long its air lasts.
 9. `view/<air>.blood` and `view/sky.blood`: the air behind it, its piece in the list of `backdrop` and its line in `scene`. Without a line it gets the air of pixel art.
 10. `view/world.blood`: how the front of that air looks, in `covers`. Without a branch it is soft, as for living.
 11. `view/undergrowth.blood` and `Sky.draw`: what stands on its ground, and its fireflies. Without them the ground is bare.
-12. `web/plant.js`: its name in `MEDIUMS`. `web/bloodroot.js` takes every name from there.
+12. `web/plant.js`: its name in `MEDIUMS`. One that rot does not know is left out there, as `cloud` is. `web/bloodroot.js` takes every name from there.
 13. `web/page/index.html`: its choice in `#mediums`, with a picture of its own.
 14. `web/page/page.js`: its name in `NAMES`, for the hint.
 15. `web/page/page.css`: room for one more leaf in `#mediums` on a narrow phone, and beside `#life` on a wide page.
 16. `tools/steady.mjs` and `tools/measure.mjs`: its name in what they draw when nobody says.
+
+A medium that is more than paint, as cloud is, needs programs and pictures of its own. `App.ready` in `view/storm.blood` and `Sky.ready` in `view/open_air.blood` make those ahead of a change, `App.cloud_over` when they are first drawn with, and a mark in a shared program, `/*~name*/`, is where `body.taught` puts what only it needs.
 
 A way to rot:
 

@@ -1,0 +1,312 @@
+// The clouds of a meadow. They have nothing in memory: each is worked out from its number, as every blade is, and sits on the tips of the grass where it stands.
+//
+// A meadow is wide and its clouds are low, so they lie on a map of the ground and not in a block of space. For every place the map says how high the foot of the cloud lies
+// over the soil and how far its top stands above that. A cloud is made of domes that stand on one level foot, and where they meet the highest one counts, so they heap.
+// The map lies still on the ground. It is finer round the first plant, and it opens with the meadow. So nothing in it moves but what the wind moves.
+// Nothing here is made before cloud is first asked for, and a build that knows rot has none of it.
+namespace body
+
+const DRIFT: u32 = 24
+const CARRIERS: u32 = 25
+const AIR: u32 = 24
+const TIPS: u32 = 25
+
+/// One bunch of clouds comes to so many blades, and so many balls make one at most.
+const BUNCH_EACH: u32 = 130
+const BALLS_EACH: u32 = 12
+/// How thick clouds have to gather for mist to lie there, and for a cloud to heap up out of it.
+const THIN_FROM: f32 = 0.55
+const HEAPS_FROM: f32 = 0.60
+/// The heights on the map are kept as powers, so that adding them up lets the highest one count.
+pub const HEAPED: f32 = 21.0
+/// So many drops are in the air over a meadow at once.
+pub const SHOWER: u32 = 900
+/// So many points has the map each way.
+pub const MAP: u32 = 1024
+
+/// How many stalks let a tuft out, and how many bunches there are.
+@derive(Copy)
+pub struct Drift {
+    pub made: bool
+    bunches: u32
+    stalks: u32
+}
+
+pub const NO_DRIFT: Drift = Drift { made: false, bunches: 0, stalks: 0 }
+
+/// Lays the numbers of all stalks on the card.
+pub fn Body.drift_over(mut b: Body) needs { stage.Card } {
+    let words: Vec<u32> = []
+    for who in b.meadow.stands[1].who { if who != NOBODY { words.push(who) } }
+    let stalks = words.len().to_u32()
+    // The first plant and the bunches are simply counted.
+    let bunches = (standing(EDGE) / BUNCH_EACH.to_f32()).to_u32()
+    for n in 0..bunches { words.push(n) }
+    stage.Card.words(CARRIERS, stage.VERTICES, words)
+    stage.Card.room(DRIFT, stage.BLOCK, drift_block().words * 4)
+    let l = stage.Layout.new()
+    l.each(0, CARRIERS, 1, stage.U32, 4, 0)
+    l.make(TIPS, 0)
+    stage.Layout.new().make(AIR, 0)
+    b.drift = Drift { made: true, bunches, stalks }
+}
+
+fn drift_block() -> shade.Block {
+    let b = shade.Block.new("B1_drift")
+    let _ = b.four("map_")
+    let _ = b.four("weather_")
+    let _ = b.four("strike")
+    b
+}
+
+/// `night` is how stormy it is, 0 to 1, and `strike` where lightning lights a cloud from inside, and how strongly. `away` is how far the eye is from the first plant.
+pub fn Body.drift_weather(b: Body, mut list: stage.List, night: f32, strike: [f32; 4]) {
+    if !b.drift.made { return }
+    // Close to the first blade the map has to be as fine as its first wisp, and it reaches no farther than anything grows.
+    let away = std.num.clamp(growth.length(b.eye), 0.5, 6.0)
+    let fine = away * 0.85
+    let reach = std.num.min(std.num.max(wave(b.grown + 0.09) + 0.1, 0.6) + 0.8, MEADOW + 3.0)
+    let wide = fine * std.f32.ln(reach / fine + std.f32.sqrt(reach * reach / (fine * fine) + 1.0))
+    list.fill(DRIFT, 0, [fine, wide, MAP.to_f32(), 0.0, night, b.grown, 0.0, 0.0, strike[0], strike[1], strike[2], strike[3]])
+    list.tie(1, DRIFT)
+}
+
+/// Lays all clouds on the map with `program`: those of the first plant, of the stalks, and the bunches in the grass.
+pub fn Body.draw_drift(b: Body, mut list: stage.List, program: u32) {
+    let push = [0.0f32, 0.0, 0.0, 0.0]
+    let counted = b.drift.stalks
+    for part in [(0u32, counted, 21u32, 5u32), (1, 0, b.drift.stalks, 1), (2, counted, b.drift.bunches, BALLS_EACH)] {
+        if part.2 == 0 { continue }
+        push[2] = part.0.to_f32()
+        list.draw(program, TIPS, 0, part.3 * 6, part.1, part.2, push)
+    }
+}
+
+/// A few corners of the field, for the first draw with its program.
+pub fn Body.first_blades(b: Body, mut list: stage.List, program: u32) {
+    list.how(stage.TEST + stage.WRITE)
+    list.bind(3, BLADES)
+    list.draw(program, FEWS, 0, 3, 0, 1, [0.0, 1025.0, (FIRST * 32 + 3).to_f32(), 0.35])
+}
+
+pub fn Body.draw_shower(b: Body, mut list: stage.List, program: u32) { list.draw(program, AIR, 0, 6, 0, SHOWER, [0.0, 0.0, 0.0, 0.0]) }
+
+// Notes on its text, which travels to the card without them:
+// - `map_`: Out to how far it is evenly fine, how far it reaches as it lies on the picture, and how many points it has. `weather_`: How stormy it is, and the moment of life. `strike`: As in body/cloud.blood.
+// - `on_map` and `off_map`: From a place on the ground to a place of the picture, 0 to 1, and back.
+// - `grow_`: How much larger all is so far from the first plant, where fewer clouds stand for all.
+// - `lamp`: The sun by day, more from the side than it falls on a blade, as for the clouds of a plant, or one would see only their shade. By night a moon behind them, just where the sky has it.
+// - `top_`: How far a cloud stands above its foot, from what the map holds there.
+// - `ceiling_`: How high over the ground a cloud reaches at most.
+/// Where a place on the ground lies on the map, and the weather over it. It goes by the name of the weather of a plant, so whatever asks for that gets this one over a meadow.
+pub fn mapping() -> shade.Piece {
+    let block = drift_block().piece()
+    block.needs = []
+    shade.piece("weather", [block, frame()], shade.Glsl"""
+        vec2 on_map(vec2 p) {
+          float r = max(length(p), 1e-5);
+          return p * (map_.x * asinh(r / map_.x) / (r * map_.y)) * 0.5 + 0.5;
+        }
+        vec2 off_map(vec2 at) {
+          at = (at * 2.0 - 1.0) * map_.y;
+          float r = max(length(at), 1e-5);
+          return at * (map_.x * sinh(r / map_.x) / r);
+        }
+        float grow_(float r) { return 1.0 + 0.075 * r; }
+        vec3 lamp() { return normalize(mix(vec3(-0.72, 0.72, -0.30), vec3(0.05, 0.78, 0.50), weather_.x)); }
+        float top_(vec4 a) { return log2(1.0 + max(a.x, 0.0)) / $HEAPED; }
+        float ceiling_(vec2 p) { return mix(0.82, 0.95 + 0.09 * length(p), smoothstep(0.30, 0.62, weather_.y)); }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - `with_wind`: A place seen along the wind and across it.
+// - `banks`: How thick the clouds gather over a place, about 0.5 on the average. They lie in drifts drawn out along the wind, keep off the first plant, and close up far out.
+// - `lone`: Whether nothing gathers there, so that a tip may carry a wisp of its own.
+/// Where the clouds of a meadow gather. `gathers` in body/luck.blood says the same in Blood.
+fn banks() -> shade.Piece {
+    shade.piece("banks", [frame(), chances()], shade.Glsl"""
+        vec2 with_wind(vec2 p) { return vec2(dot(p, wind.xy), dot(p, vec2(-wind.y, wind.x))); }
+        float banks(vec2 p) {
+          vec2 q = with_wind(p);
+          float r = length(p);
+          return 0.72 * hills(q * vec2(0.30, 0.62) + 41.0) + 0.28 * hills(q * vec2(0.95, 1.70) + 77.0) - 0.30 * smoothstep(2.4, 0.7, r) + 0.16 * smoothstep(9.0, 24.0, r);
+        }
+        bool lone(vec2 p) { return banks(p) < $THIN_FROM - 0.17; }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - A puff leaves the tip it hangs on as a wisp, rises to its place and swells. `build` says how much of a cloud it is by now.
+// - Every ball is a dome on a level foot: `size` is how far it reaches, `tall` how high it stands and `foot` where its foot lies. `drawn` is how much longer it is along the wind.
+// - `go`: How far wind and finger have carried it. It leans over with the grass, its crown farther than its foot, and its lumps trail behind.
+// - The blades of the first plant let go of the very first wisp. Its own three carry a real small cloud in the end.
+// - Where clouds gather (`banks`), mist lies among the tips of the grass, drawn out along the wind. Where they gather thicker a cloud heaps up out of it: a broad core that sinks
+//   into the grass, low shoulders round it, then towers, each later than the one below. The thicker, the larger, so no two are alike and a few stand high.
+// - Before that a stalk lets a tuft out where nothing will gather, so tufts spread with the grass and are gone when the banks have come. A flower keeps its petals and looks out of
+//   a bank.
+// - Mist weighs less than a heap (`v_more.w`), and the wisp of a tip hardly anything, so wherever a bank reaches it, it stands on the foot of that bank. A place has only one foot.
+/// Lays the clouds of a meadow on its map.
+pub fn strew() -> shade.Piece {
+    shade.piece("strew", [clouded(), runner(), bloom(), mapping(), banks()], shade.Glsl"""
+        layout(location = 0) in uint o_who;
+        out vec2 v_map;
+        flat out vec4 v_puff;
+        flat out vec3 v_go;
+        flat out vec4 v_more;
+
+        void main() {
+          int what = int(push[0].z), k = gl_VertexID / 6, c = gl_VertexID % 6;
+          v_map = vec2(0.0); v_puff = vec4(0.0); v_go = vec3(0.0); v_more = vec4(0.0);
+          gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+          vec3 at, l, passed, rest, along;
+          bool heaped = false, stays = true;
+          float size, tall, foot, drawn = 1.0, birth, span, whole = 1.0, loose = 0.3, grown, seed;
+          if (what < 2) {
+            Blade b;
+            if (what == 0) first(o_who, b);
+            else if (!stalk(o_who >> 16u & 15u, o_who & 65535u, float($STALK_EACH), b)) return;
+            l = dice(uvec3(o_who, uint(k), 4100u + uint(what)));
+            seed = l.x;
+            birth = b.birth + b.span * (what == 0 ? 0.30 : 0.55); span = 0.14;
+            if (time.x <= birth) return;
+            float r = length(b.foot.xz), on = what == 0 ? 0.93 : 0.90;
+            at = top_(b, on, along, grown, passed);
+            Blade still_ = b;
+            rest = walk(still_, vec2(0.0), on, b.size * grown, 4);
+            if (what == 0) {
+              bool own = o_who < 3u;
+              if (!own && (o_who < 21u || k > 0 || l.y < 0.45)) return;
+              size = own ? mix(0.045, 0.082, smoothstep(0.1, 0.7, time.x)) * (k == 0 ? 0.82 : mix(0.42, 0.66, l.y)) : mix(0.024, 0.040, l.z);
+              foot = at.y - 0.6 * size;
+              size *= 1.2;
+              tall = size * (k == 0 ? 1.25 : mix(1.1, 1.9, l.z));
+              vec3 b_tip = at;
+              if (k > 0) at += vec3(cos(l.x * 40.0), 0.0, sin(l.x * 40.0)) * size * 1.15;
+              whole = own ? 0.38 : 0.34; stays = own;
+              if (own) {
+                // A shred torn off along the wind: its head is at the tip, and each piece behind is thinner and lies a little aside.
+                float u = pow(float(k) / 4.0, 0.8);
+                at.xz = b_tip.xz + (wind.xy * (0.1 + 8.0 * u) + vec2(-wind.y, wind.x) * (0.25 + 1.3 * u) * sin(l.x * 40.0 + u * 5.0)) * size;
+                foot += size * 0.9 * u * sin(l.x * 40.0 + u * 7.0); size *= mix(0.52, 0.34, u) * mix(0.75, 1.25, l.y); tall = size * mix(1.8, 1.5, u); drawn = mix(2.6, 4.4, u);
+                whole = mix(0.42, 0.40, u) * mix(1.0, 0.6, smoothstep(0.5, 0.8, time.x));
+              }
+            } else if (what == 1) {
+              if (!lone(b.foot.xz)) return;
+              size = mix(0.030, 0.062, l.y * l.y) * grow_(r);
+              foot = at.y - 0.4 * size; tall = 1.2 * size;
+              whole = mix(0.16, 0.27, l.z); stays = false;
+            }
+            foot -= ground_high(at.xz);
+          } else {
+            uint sector = o_who % $SECTORS, n = o_who / $SECTORS;
+            vec3 m = dice(uvec3(sector, n, 4000u)), o = dice(uvec3(sector, n, 4001u));
+            vec2 p = stands(sector, float(n), float($BUNCH_EACH), m);
+            float r = length(p), thick = banks(p) + 0.05 * (m.z - 0.5);
+            if (thick < $THIN_FROM || r < 0.6 || o.z < smoothstep(28.0, 35.0, r)) return;
+            // Near the middle of a drift most places heap, and at its rim none do.
+            bool heaps = o.x < smoothstep($HEAPS_FROM, $HEAPS_FROM + 0.06, thick) * 0.30;
+            if (k >= (heaps ? 12 : 2)) return;
+            l = dice(uvec3(o_who, uint(k), 4002u));
+            seed = l.x;
+            float full = smoothstep($HEAPS_FROM, $HEAPS_FROM + 0.17, thick), big = grow_(r) * smoothstep(0.3, 2.0, distance(p, eye.xz)), later = 0.0, a = o.y * 40.0 + float(k) * 2.39996;
+            vec2 off = vec2(0.0), ahead = wind.xy, across = vec2(-wind.y, wind.x);
+            passed = passed_on(p, 0.0);
+            heaped = heaps;
+            if (heaps) {
+              bool towers = o.y > 0.70 && full > 0.25;
+              big *= towers ? mix(0.34, 0.50, full) : mix(0.20, 0.34, full * o.y);
+              size = big; tall = big * (towers ? 0.95 : 0.62); foot = 0.13; span = 0.20;
+              // At the rim of a drift they fray.
+              whole = mix(0.22, 1.0, smoothstep(0.0, 0.32, full + 0.25 * (l.z - 0.5)));
+              if (k > 0) {
+                // Each stands on the core, as high as that is there, and a little higher.
+                float out_ = k < 6 ? mix(0.60, 1.05, l.y) : mix(0.05, 0.62, l.y), own = k < 6 ? mix(0.30, 0.52, l.z) : mix(0.28, 0.50, l.z);
+                later = k < 6 ? 0.12 + 0.15 * l.x : 0.35 + 0.35 * l.x;
+                off = vec2(cos(a), sin(a)) * out_;
+                tall = tall * sqrt(max(1.0 - out_ * out_ * 0.72, 0.0)) + big * own * mix(0.30, towers && k >= 6 ? 1.35 : 0.75, l.x);
+                size *= own;
+                if (k >= 6) loose = 0.9;
+              }
+            } else {
+              size = big * mix(0.16, 0.34, l.y); tall = big * mix(0.05, 0.11, l.z * l.z); foot = 0.20; drawn = mix(1.8, 3.2, l.x); span = 0.16;
+              off = vec2(l.x - 0.5, l.z - 0.5) * vec2(1.6, 0.6) * float(k);
+              whole = mix(0.0, 0.14, o.y); loose = 0.6; later = 0.5 * l.y;
+            }
+            // The far ones hurry, so that all of them are there in the end.
+            birth = min(comes(p) + 0.08 + 0.05 * m.x, 0.95 - span - 0.06 * m.x) + 0.10 * later;
+            off = (ahead * off.x + across * off.y) * big;
+            at = vec3(p.x + off.x, 0.0, p.y + off.y);
+            rest = at;
+          }
+          float life = min(clamp((time.x - birth) / span, 0.0, 1.0), clouded(passed));
+          // A tuft is gone again when the banks have come.
+          if (!stays) life *= smoothstep(birth + 0.46, birth + 0.26, time.x);
+          if (life <= 0.08) return;
+          float up = smoothstep(0.10, 0.85, life), stir = 1.5 * wind.z / (wind.z + 0.125), t = time.y * 0.5 + seed * 40.0;
+          size *= mix(0.35, 1.0, smoothstep(0.05, 0.85, life));
+          // It spreads first, and then it heaps up.
+          tall *= mix(0.25, 1.0, smoothstep(0.15, 1.0, life));
+          vec3 go;
+          if (what < 2) go = at - rest;
+          else {
+            float high = foot + 0.5 * tall;
+            vec3 f = force(vec3(at.x, high, at.z), passed), finger = pressed(vec3(at.x, touch.y, at.z), 0.16);
+            go = vec3(f.x, 0.0, f.z) * (0.10 + 0.16 * loose) * up * min(high * 2.2, 1.3) + vec3(finger.x, 0.0, finger.z) * 0.16;
+            tall *= 1.0 - 0.35 * min(finger.y, 1.0);
+            go += stir * 0.10 * size * vec3(sin(t), 0.0, sin(t * 0.71 + 4.0));
+            tall *= 1.0 + stir * 0.08 * sin(t * 0.83 + 2.0);
+            at += go;
+          }
+          // Lumps stand out of it, and its rim is thin, so it reaches farther than the cloud one sees.
+          size *= 1.25;
+          v_puff = vec4(at.xz, size, tall);
+          v_go = vec3(go.xz, smoothstep(0.25, 0.95, life) * whole);
+          v_more = vec4(smoothstep(0.08, 0.30, life), foot, drawn, what < 2 ? 0.03 : !heaped ? 0.2 : 1.0);
+          vec2 way = vec2(c == 1 || c == 2 || c == 4 ? 1.0 : -1.0, c == 2 || c == 4 || c == 5 ? 1.0 : -1.0) * size * 1.12;
+          v_map = on_map(at.xz + wind.xy * way.x * drawn + vec2(-wind.y, wind.x) * way.y);
+          gl_Position = vec4(v_map * 2.0 - 1.0, 0.0, 1.0);
+        }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - Drops fall from the dark over the meadow into the grass, a little aslant in the wind, near enough to be seen. Each belongs to a place on the ground and stays there.
+/// A little rain over a meadow at night.
+pub fn shower() -> shade.Piece {
+    shade.piece("shower", [clouded(), ground(), forces(), mapping()], shade.Glsl"""
+        out vec2 v_uv;
+        flat out float v_light;
+        void main() {
+          int k = gl_VertexID % 6;
+          vec3 d = dice(uvec3(uint(gl_InstanceID), 1u, 4200u)), e = dice(uvec3(uint(gl_InstanceID), 2u, 4200u));
+          gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+          v_uv = vec2(0.0); v_light = 0.0;
+          float r = 7.5 * sqrt(d.x), a = d.y * 6.28318;
+          vec2 p = r * vec2(cos(a), sin(a));
+          float ground_ = ground_high(p), fall = 2.4, pace = 1.5 + 0.4 * e.x, gone = fract(time.y * pace / fall + d.z) * fall;
+          float heavy = weather_.x * clouded(passed_on(p, 0.0)) * smoothstep(0.35, 0.8, time.x - comes(p) + 0.3);
+          if (heavy <= 0.02) return;
+          vec3 lean = vec3(wind.x, 0.0, wind.y) * wind.z * 0.22, at = vec3(p.x, ground_ + 0.15 + fall - gone, p.y) + lean * gone;
+          vec2 uv = vec2(k == 1 || k == 2 || k == 4 ? 1.0 : -1.0, k == 2 || k == 4 || k == 5 ? 1.0 : 0.0);
+          vec3 ahead = vec3(eye_lens[0].w, eye_lens[1].w, eye_lens[2].w), side = normalize(cross(ahead, vec3(0.0, 1.0, 0.0)));
+          float off = dot(at - eye.xyz, ahead), point = off * eye.w * 2.0 / screen_.y, half_ = max(0.0011, 0.6 * point);
+          at += (vec3(0.0, 1.0, 0.0) - lean) * uv.y * (0.050 + 0.050 * e.y) + side * uv.x * half_;
+          v_uv = uv;
+          v_light = heavy * (0.0011 / half_) * smoothstep(0.0, 0.3, gone) * smoothstep(0.7, 1.4, off) * (0.4 + 0.6 * e.z);
+          gl_Position = eye_lens * vec4(at, 1.0);
+        }
+        """)
+}
+
+/// The things of a field, whose seeds go up in cloud.
+pub fn drifted_field() -> shade.Piece {
+    let p = field()
+    // The first piece of a name is the one that counts.
+    let needs: Vec<shade.Piece> = [frame(), clouded(), runner(), blade(), taught(bloom(), [], [
+            ("wisp", "long_ *= max(1.0 - 1.4 * shuts(passed), 0.001);"),
+        ])]
+    for need in p.needs { needs.push(need.clone()) }
+    p.needs = needs
+    p
+}

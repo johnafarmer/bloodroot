@@ -59,3 +59,21 @@ fn seam() -> shade.Piece {
         }
         """)
 }
+
+// Notes on its text, which travels to the card without them:
+// - `airs_in`: A front of cloud brings no warm sap. It runs ahead in the veins as cold light, and what is a leaf or a petal pales behind it until it has shut.
+// - The dark of a storm comes in behind the front, so that no stem changes in a blink.
+/// How cloud comes to a place of the plant, and goes from it. `clear` is what it was painted before the weather, and `s` the seam as it was found.
+fn airing() -> shade.Piece {
+    shade.piece("airing", [seam(), body.clouded(), body.weather()], shade.Glsl"""
+        vec3 airs_in(vec3 clear, vec3 dark, Seam s, float vein, bool thin) {
+          vec3 pale = mix(vec3(0.90, 0.95, 0.99), vec3(0.42, 0.52, 0.66), weather_.x);
+          float much = shuts(s_passed), run = 0.0;
+          if (thin) { float white = 0.85 * smoothstep(0.0, 0.45, much) * smoothstep(1.0, 0.75, much); vec3 faint = pale * (0.45 + 0.85 * dot(clear, vec3(0.3, 0.6, 0.1))); clear = mix(clear, faint, white); dark = mix(dark, faint, white); }
+          vec3 c = s.now == int(${body.CLOUD}) ? mix(dark, clear, s.fresh) : clear;
+          if (s.now == int(${body.CLOUD})) run = max(vein, 0.25) * s.fresh * s.fresh + pow(s.fresh, 10.0);
+          if (s.near_ > 0.0 && s.next == int(${body.CLOUD})) run = max(run, 1.3 * vein * s.near_ * s.near_);
+          return mix(c, pale, clamp(run, 0.0, 0.65));
+        }
+        """)
+}

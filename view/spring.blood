@@ -24,4 +24,7 @@ fn Spring.step(mut s: Spring, passed: f32, quick: f32, damp: f32) {
     if std.f32.abs(now) < 0.0005 && std.f32.abs(s.speed) < 0.002 { s = Spring.rest(s.goal) }
 }
 
+/// It is let go for good: at nothing at once, without a way there.
+fn Spring.still(mut s: Spring) { s = Spring.rest(0.0) }
+
 fn Spring.moving(s: Spring) -> bool { s.at != s.goal || s.speed != 0.0 }

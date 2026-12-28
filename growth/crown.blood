@@ -1,0 +1,84 @@
+// The clouds of an old stump. Its young oaks go up bare, and what they carry together is one small cumulus: a broad foot that all of them reach, a few bellies hanging out of it, and towers where the tallest stand.
+// Low things get low clouds: a thin mist that lies along each frond, and a little ring round the heart of each white flower.
+namespace growth
+
+/// So high above the soil lies the foot of the cloud. Below it the shoots are bare but for a wisp here and there.
+const FOOT: f32 = 1.12
+
+/// The balls that the leaves of the oaks turn into. The largest are placed first, a little apart, and make its body. What stands close to one of them is a lump on it.
+fn Plant.crown(p: Plant, mut all: Vec<Puff>) {
+    let c = Chance.of(77)
+    let bodies: Vec<Mass> = []
+    let oaks = [o for o in p.organs if o.kind == LEAF && o.form < 0.0]
+    for turn in 0..2 {
+        for o in oaks {
+            let own = Chance.of((o.seed * 16777216.0).to_u32())
+            let on = p.at(o.axis, o.sap).at
+            let up = on[1] - FOOT
+            let bud = o.off
+            if up < -0.16 {
+                // Low on a shoot a few buds let out a wisp, and most stay shut.
+                if turn == 0 && own.part() < 0.22 { all.push(Puff { axis: o.axis, sap: o.sap, birth: o.birth, span: o.span, bud, off: along(o.off, o.toward, o.size * 0.3), size: own.between(0.040, 0.058), seed: o.seed, bloom: 0.0, loose: 0.9, whole: 0.25 }) }
+                continue
+            }
+            // It leans in over the old wood, and the more so the lower it is, so that the foot of the cloud is broad and closed.
+            let in_ = scale(unit([-on[0], 0.0, -0.25 - on[2]]), mix(0.22, 0.05, std.num.clamp(up / 0.45, 0.0, 1.0)))
+            let size = mix(0.235, 0.165, std.num.clamp(up / 0.62, 0.0, 1.0)) * own.between(0.85, 1.12)
+            let lift = std.num.max(size * 0.50 - up, own.between(0.0, 0.05))
+            // The tallest lean together, or each would carry a tower of its own.
+            let high = std.f32.smoothstep(0.22, 0.60, up)
+            let off = add(o.off, add(in_, [(-0.36 - on[0]) * 0.55 * high, lift, 0.0]))
+            let at = add(on, off)
+            let near_: f32 = 9.0
+            for b in bodies { near_ = std.num.min(near_, length(sub(b.at, at)) / b.size) }
+            if turn == 0 {
+                if near_ < 0.62 { continue }
+                bodies.push(Mass { at, size })
+                // Under the middle some bellies hang lower, and the rim is drawn up, or the foot would be as level as a lid.
+                let rim = std.f32.smoothstep(0.12, 0.42, std.f32.sqrt(at[0] * at[0] + at[2] * at[2]))
+                let belly = Chance.of((o.seed * 9999991.0).to_u32())
+                let hang = mix(-0.055 * belly.part(), 0.040, rim)
+                let low = mix(hang, 0.0, std.f32.smoothstep(0.10, 0.30, up))
+                all.push(Puff { axis: o.axis, sap: o.sap, birth: o.birth, span: std.num.max(o.span * 1.2, 0.92 - o.birth), bud, off: add(off, [0.0, low, 0.0]), size, seed: o.seed, bloom: 0.0, loose: 0.22 + 0.17 * std.num.clamp(up, 0.0, 1.0), whole: 1.0 })
+                continue
+            }
+            // Every other leaf gives a lump that stands out of the body, above its foot.
+            if near_ < 0.30 || own.part() < 0.45 { continue }
+            let way = unit([own.between(-1.0, 1.0), own.between(0.15, 1.1), own.between(-1.0, 1.0)])
+            let small = c.between(0.052, 0.092)
+            all.push(Puff { axis: o.axis, sap: o.sap, birth: o.birth + 0.08, span: std.num.max(o.span, 0.90 - o.birth), bud: off, off: along(add(off, [0.0, small, 0.0]), way, own.between(0.05, 0.12)), size: small, seed: own.part(), bloom: 0.0, loose: 0.7, whole: 1.0 })
+        }
+    }
+}
+
+/// Mist lies along a frond in shreds. Each is there once the roll has let go of that part, so it unrolls with the frond.
+fn Plant.frond_mist(p: Plant, mut all: Vec<Puff>) {
+    for i in 0..p.axes.len() {
+        let a = p.axes[i]
+        if a.curl < 0.9 { continue }
+        let long = a.step * (a.count - 1).to_f32()
+        let c = Chance.of(i.to_u32() * 31 + 5)
+        for k in 0..3 {
+            let u = 0.56 + 0.18 * k.to_f32() + c.between(-0.03, 0.03)
+            if c.part() < 0.25 { continue }
+            let sap = a.base + long * u
+            let s = p.at(i.to_u32(), sap)
+            let size = long * mix(0.062, 0.040, (u - 0.56) * 2.5) * c.between(0.5, 1.2)
+            all.push(Puff {
+                axis: i.to_u32(), sap, birth: s.birth, span: 0.20, bud: [0.0, 0.0, 0.0], off: [c.between(-0.02, 0.02), size * 0.28, c.between(-0.02, 0.02)], size, seed: c.part(), bloom: 0.0,
+                loose: 0.35, whole: 0.03,
+            })
+        }
+    }
+}
+
+/// A white flower keeps all its petals, and a ring of small balls stands behind them, so it opens before a little cloud of its own. No ball can be smaller than a step of the
+/// volume lets it be, and before the petals they would hide the flower.
+fn Plant.star_puff(p: Plant, mut all: Vec<Puff>, o: Organ) {
+    if o.form > 0.5 { return }
+    let c = Chance.of((o.seed * 16777216.0).to_u32())
+    all.push(Puff {
+        axis: o.axis, sap: o.sap, birth: o.birth + o.span * 0.5, span: o.span * 0.45, bud: scale(o.toward, o.size * -0.2), off: along(scale(o.face, o.size * c.between(0.72, 0.92)), o.toward, o.size * c.between(-0.62, -0.42)),
+        size: 0.046, seed: o.seed, bloom: 0.02, loose: 0.2, whole: 0.7,
+    })
+}

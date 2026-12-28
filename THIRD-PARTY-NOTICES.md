@@ -12,7 +12,7 @@ Bloodroot contains work by others. Each part is listed with where it is, who mad
   Copyright (C) 1993 by Sun Microsystems, Inc. FDLIBM notice.
 - **Hash without Sine**, in `medium/seam.blood`, `view/world.blood` and the built files. https://www.shadertoy.com/view/4djSRW
   Copyright (c) 2014 David Hoskins. MIT License.
-- **PCG**, the step and the mixing in `growth/chance.blood`, in the built files. `dice` in `body/forces.blood` and `body/luck.blood` is pcg3d, which Mark Jarzynski and Marc Olano made from it for "Hash Functions for GPU Rendering". https://www.pcg-random.org/ and https://jcgt.org/published/0009/03/02/
+- **PCG**, the step and the mixing in `growth/chance.blood`, in the built files. `dice` in `body/forces.blood`, `body/luck.blood` and `medium/mist.blood` is pcg3d, which Mark Jarzynski and Marc Olano made from it for "Hash Functions for GPU Rendering". https://www.pcg-random.org/ and https://jcgt.org/published/0009/03/02/
   Copyright (c) 2014-2017 Melissa O'Neill and PCG Project contributors. MIT License.
 - **xxHash**, the last mixing step, as `mixed` in `medium/grain.blood`, and two of its prime numbers in `growth/noise.blood` and `web/rot/chance.js`, in the built files. https://github.com/Cyan4973/xxHash
   Copyright (c) 2012-2021 Yann Collet. BSD 2-Clause License.

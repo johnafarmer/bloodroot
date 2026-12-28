@@ -145,8 +145,11 @@ fn Body.lay(b: Body, mut list: stage.List, program: u32, lens: f32, what: u32, n
     for i in 0..net { first += long_of(NETS[i]) * NETS[i][3] }
     let n = NETS[net]
     let (each, least) = b.needs(what, lens > 0.5)
-    list.draw(program, mesh, first, long_of(n) * per, from, many, [lens, (n[1] * 256 + n[0]).to_f32(), (what * 32 + least).to_f32(), each])
+    list.draw(if lens == 0.0 && b.coat > 0 && coats(what) { b.coat } else { program }, mesh, first, long_of(n) * per, from, many, [lens, (n[1] * 256 + n[0]).to_f32(), (what * 32 + least).to_f32(), each])
 }
+
+/// Whether it is a blade, the stem of a flower or soil, which together cover nearly all of the picture.
+fn coats(what: u32) -> bool { what == GRASS || what == STALKS || what == FLOWERS || what == FIRST || what == SOIL }
 
 /// How many points of the picture one unit takes so far from the eye, as `points_` tells the card.
 fn Body.points(b: Body, sun: bool, far: f32) -> f32 { (if sun { b.fine[1] } else { b.fine[0] }) / std.num.max(far, NEAREST) }

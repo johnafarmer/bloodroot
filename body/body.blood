@@ -6,9 +6,11 @@ pub const SHAPES: u32 = 5
 
 const STEM: u32 = 0
 const ORGAN: u32 = 1
-const FIELD: u32 = 2
+pub const FIELD: u32 = 2
 const HULL: u32 = 3
 const MOSS: u32 = 4
+/// The blades and the soil of a field without its small things, for paint that knows no other kinds. They are drawn by the field's own shape.
+pub const COAT: u32 = 5
 
 // Numbers of what lies on the card. Body has 1 to 99, medium from 100, view from 200.
 const CORNERS: u32 = 1
@@ -59,6 +61,12 @@ pub struct Body {
     grown: f32
     meadow: Meadow
     after: After
+    /// The program that paints only blades and soil, or 0 where the paint for all of a field has to do it.
+    pub coat: u32
+    /// None before cloud is first asked for.
+    pub clouds: Clouds
+    /// The same for the clouds of a field.
+    pub drift: Drift
     /// The organs that a death moves one by one, as they are before it begins, in the words that the card gets.
     rest: Vec<u32>
 }
@@ -177,7 +185,7 @@ pub fn Body.make(subject: u32, p: growth.Plant) -> Body needs { stage.Card } {
         }
     }
     let blank: [f32; 16] = [0.0; 16]
-    Body { subject, faces, organs, hull, lenses: [blank, blank], eye: [0.0, 0.0, 0.0], fine: [1.0, 1.0], care: 1.0, sun: [0.0, 1.0, 0.0], high: 1.0, grown: 0.0, meadow: if subject == growth.FIELD { Meadow.make() } else { Meadow.none() }, after: After { faces: 0, organs: [0, 0, 0], clear: false, glows: false, laced: false, rises: 0.0, swells: 1.0 }, rest: [] }
+    Body { subject, faces, organs, hull, lenses: [blank, blank], eye: [0.0, 0.0, 0.0], fine: [1.0, 1.0], care: 1.0, sun: [0.0, 1.0, 0.0], high: 1.0, grown: 0.0, meadow: if subject == growth.FIELD { Meadow.make() } else { Meadow.none() }, after: After { faces: 0, organs: [0, 0, 0], clear: false, glows: false, laced: false, rises: 0.0, swells: 1.0 }, coat: 0, rest: [], clouds: NO_CLOUDS, drift: NO_DRIFT }
 }
 
 /// Tells the card how far every axis lies from where each change was started.

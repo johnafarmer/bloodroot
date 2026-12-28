@@ -47,6 +47,20 @@ struct App {
     /// How much of it is night, 0 to 1. Only a meadow asks.
     night: f32
     grave: Grave
+    book: shade.Book
+    /// Whether cloud has been asked for on this canvas. What only clouds need is on the card from then on.
+    overcast: bool
+    /// How many programs of clouds the card has been given, and how many of them have been drawn with ahead of a change.
+    /// First for the clouds of a plant, then for those of a meadow, which have programs of their own.
+    ordered: [u32; 2]
+    tried: [u32; 2]
+    /// Whether the clouds of this plant have been worked out.
+    hung: bool
+    /// The moment of life in the last picture.
+    moment: f32
+    puffs: Vec<growth.Puff>
+    /// For which mediums the card has been asked for the paint of blades and soil alone.
+    coats: [bool; 4]
 }
 
 fn App.new(subject: u32, seed: u32) -> App needs { stage.Card } {
@@ -62,7 +76,7 @@ fn App.new(subject: u32, seed: u32) -> App needs { stage.Card } {
     let rest = Spring.rest(0.0)
     App {
         subject, plant, views, body: made, list: stage.List.new(400), frame, places, width: 1, height: 1, room: Room { x: 0.0, y: 0.0, wide: 1.0, high: 1.0 }, fresh: true, yaw: rest,
-        pitch: rest, wind: Spring.rest(0.25), press: rest, touch: [rest, rest, rest], deep: 1.0, medium: 0.0, changes: [], clock: 0.0, night: 0.0, grave: Grave.new(seed),
+        pitch: rest, wind: Spring.rest(0.25), press: rest, touch: [rest, rest, rest], deep: 1.0, medium: 0.0, changes: [], clock: 0.0, night: 0.0, grave: Grave.new(seed), book, overcast: false, ordered: [0, 0], tried: [0, 0], hung: false, moment: 0.0, puffs: [], coats: [false; 4],
     }
 }
 
@@ -75,6 +89,8 @@ fn App.sow(mut a: App, subject: u32, seed: u32) needs { stage.Card } {
     if a.changes.len() > 0 { a.medium = a.changes[a.changes.len() - 1].to }
     a.changes.clear()
     a.press = Spring.rest(0.0)
+    a.hung = false
+    if a.overcast { a.cloud_over() }
     if rot.ON { a.grave = Grave { way: a.grave.way, moment: a.grave.moment, ..Grave.new(seed) } }
 }
 
@@ -150,7 +166,8 @@ fn App.first_is_over(mut a: App) {
 fn App.change(mut a: App, medium: u32, from: Pick) needs { stage.Card } {
     a.settle()
     if a.changes.len() == body.CHANGES.to_u64() { a.first_is_over() }
-    a.changes.push(Change { to: medium.to_f32(), since: a.clock, from, whole: a.farthest(from) })
+    let airing = if medium == body.CLOUD || a.airy() { body.AIRING } else { 0.0 }
+    a.changes.push(Change { to: medium.to_f32(), since: a.clock, from, whole: a.farthest(from) + airing })
     a.lay()
 }
 
@@ -161,37 +178,65 @@ fn App.lay(a: App) needs { stage.Card } {
     if rot.ON { a.body.after_ways([body.after_ways(a.grave.rot.after, c.from.at, a.subject == growth.FIELD) for c in a.changes]) }
 }
 
-/// Moves everything that swings, and answers whether any of it still does.
-fn App.swing(mut a: App, passed: f32) -> bool {
-    if a.fresh {
-        a.yaw = Spring.rest(a.yaw.goal)
-        a.pitch = Spring.rest(a.pitch.goal)
-        a.wind = Spring.rest(a.wind.goal)
-    }
+/// Whatever swings is at once where it was going.
+fn App.rest(mut a: App) {
+    a.yaw = Spring.rest(a.yaw.goal)
+    a.pitch = Spring.rest(a.pitch.goal)
+    a.wind = Spring.rest(a.wind.goal)
+}
+
+/// For somebody who wants no motion from now on: no wind, so no lightning either from the next picture on, and no finger, which could not let go again.
+fn App.still(mut a: App) {
+    a.wind.still()
+    a.press.still()
+    a.rest()
+    for i in 0..3 { a.touch[i] = Spring.rest(a.touch[i].goal) }
+}
+
+/// Moves everything that swings.
+fn App.swing(mut a: App, passed: f32) {
+    if a.fresh { a.rest() }
     a.yaw.step(passed, 9.0, 0.9)
     a.pitch.step(passed, 9.0, 0.9)
     a.wind.step(passed, 2.5, 0.8)
     // Quick to give way, slower to come back, and past its place once or twice.
     if a.press.goal > a.press.at { a.press.step(passed, 11.0, 0.8) } else { a.press.step(passed, 8.0, 0.28) }
-    let moves = a.yaw.moving() || a.pitch.moving() || a.wind.moving() || a.press.moving()
-    for i in 0..3 {
-        a.touch[i].step(passed, 13.0, 0.75)
-        moves = moves || a.touch[i].moving()
-    }
-    moves
+    for i in 0..3 { a.touch[i].step(passed, 13.0, 0.75) }
 }
 
-/// Draws one moment and answers whether the next one would look different on its own.
-fn App.draw(mut a: App, moment: f32, clock: f32) -> bool needs { stage.Card } {
+fn App.swings(a: App) -> bool { a.yaw.moving() || a.pitch.moving() || a.wind.moving() || a.press.moving() || a.touch[0].moving() || a.touch[1].moving() || a.touch[2].moving() }
+
+/// For how many seconds this picture will do if nobody asks for another: none while anything swings or changes, and for good once nothing moves. A breeze alone is slow, and a
+/// medium that holds its drawings has nothing to show before the next one.
+fn App.lasts(a: App) -> f32 { if a.swings() || a.changes.len() > 0 { 0.0 } else { if a.wind.at > 0.0 { breezes(a.medium, a.clock) } else { FOR_GOOD } } }
+
+const FOR_GOOD: f32 = 1000000000.0
+/// So long a picture lasts in a breeze: a thirtieth of a second, less what the refresh of a screen may come early.
+const BREEZE: f32 = 0.029
+
+/// How long a picture lasts in a breeze. The drawings of `answer` in body/forces.blood change this often a second.
+fn breezes(in_medium: f32, clock: f32) -> f32 {
+    if in_medium == medium.PIXEL.to_f32() { return till_next(clock, 8.0) }
+    if in_medium == 1.0 { return till_next(clock, 12.0) }
+    BREEZE
+}
+
+/// How long it is until the next of so many drawings a second, and a thousandth more to be past it.
+fn till_next(clock: f32, many: f32) -> f32 { (std.f32.floor(clock * many) + 1.0) / many - clock + 0.001 }
+
+/// Draws one moment and answers how long it lasts.
+fn App.draw(mut a: App, moment: f32, clock: f32) -> f32 needs { stage.Card } {
     let passed = std.num.clamp(clock - a.clock, 0.0, 0.1)
+    if a.asks_for_cloud() { a.cloud_over() }
     a.clock = clock
+    a.moment = moment
     let many = a.changes.len()
     a.settle()
     if a.changes.len() != many { a.lay() }
     let grown = a.held(moment)
     a.list.begin()
     if rot.ON && a.bury(grown) { a.lay() }
-    let swings = a.swing(passed)
+    a.swing(passed)
     let c = a.camera(grown)
     let p = a.places
     let sun = growth.unit([-0.5, 0.75, 0.45])
@@ -201,7 +246,7 @@ fn App.draw(mut a: App, moment: f32, clock: f32) -> bool needs { stage.Card } {
     a.put(p.eye, [c.at[0], c.at[1], c.at[2], c.open])
     a.put(p.sun, [sun[0], sun[1], sun[2], 1.0])
     a.put(p.time, [grown, clock, 0.0, 0.0])
-    a.put(p.wind, [0.9, 0.44, a.wind.at, 0.0])
+    a.put(p.wind, [body.WIND[0], body.WIND[1], a.wind.at, 0.0])
     a.put(p.touch, [a.touch[0].at, a.touch[1].at, a.touch[2].at, a.press.at])
     let front = [NEVER, NEVER, NEVER, SEAM]
     let mediums = [a.medium, 0.0, 0.0, 0.0]
@@ -215,10 +260,12 @@ fn App.draw(mut a: App, moment: f32, clock: f32) -> bool needs { stage.Card } {
     a.put(p.screen, [a.width.to_f32(), a.height.to_f32(), medium.square(a.height).to_f32(), if a.subject == growth.FIELD { a.night } else { 0.0 }])
     if rot.ON { a.put_rot() }
     a.body.moment(mut a.list, a.frame)
-    medium.paint(mut a.list, a.body, a.frame)
+    if a.overcast { a.weather(if a.subject == growth.FIELD { strike_low(c.at, grown, clock, a.wind.at, a.night) } else { strike(a.puffs, a.plant, grown, clock, a.wind.at, a.night) }) }
+    a.body.coat = if a.subject == growth.FIELD && a.changes.len() == 0 { medium.coat(mut a.book, mut a.coats, a.medium.to_u32()) } else { 0 }
+    medium.paint(mut a.list, a.body, a.frame, a.night > 0.0 && a.wind.at > 0.0)
     a.list.run()
     a.fresh = false
-    swings || a.wind.at > 0.0 || a.changes.len() > 0
+    a.lasts()
 }
 
 /// How much of the plant comes to life between two moments: 1 for as much as there would be if it always grew the same.

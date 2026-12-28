@@ -61,6 +61,7 @@ class Mortal extends BloodRoot {
     this.#dying = true;
     this.#go(this.#rotten);
   }
+  still() { super.still(); if (this.#dying) this.#go(1); }
   /** Stops it where it is. */
   rest() { this.#dying = false; }
   /** Lets a death that was started at a point start where its way wants it. */

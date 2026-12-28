@@ -85,17 +85,21 @@ fn used(frame: [f32], which: u32) -> bool {
 }
 
 /// Whether nothing but pixel art is in this frame. Its meadow is made of tufts that `tufts` draws, and needs neither the blades nor their shade.
-fn tufted(b: body.Body, frame: [f32]) -> bool { b.subject == growth.FIELD && !used(frame, LIVING) && !used(frame, STORYBOOK) }
+fn tufted(b: body.Body, frame: [f32]) -> bool { b.subject == growth.FIELD && !used(frame, LIVING) && !used(frame, STORYBOOK) && !used(frame, body.CLOUD) }
 
-/// `frame` holds the numbers of this moment, as `Body.moment` got them.
-pub fn paint(mut list: stage.List, b: body.Body, frame: [f32]) {
+/// `frame` holds the numbers of this moment, as `Body.moment` got them, and in a `storm` clouds rain.
+pub fn paint(mut list: stage.List, b: body.Body, frame: [f32], storm: bool) {
     let nothing = [0.0f32, 0.0, 0.0, 0.0]
     let squares = used(frame, PIXEL)
     let bare = tufted(b, frame)
+    let clouds = cloudy(b, frame)
+    let drifts = drifting(b, frame)
+    let (paints, casts, look, about) = if drifts { (PAINT_DRIFT, CAST, VEILED, VEILED_ABOUT) } else if clouds { (PAINT_CLOUD, CAST_CLOUD, VEILED, VEILED_ABOUT) } else { (PAINT, CAST, LOOK, ABOUT) }
+    if drifts { gather_drift(mut list, b) } else if clouds { gather_clouds(mut list, b) }
     // The dead ground of such a meadow and the new life on it are lit like everything else.
     if !bare || rot.ON && frame[(body.places().time + 2).to_u64()] > 0.0 {
         list.pass(SHADED, stage.DEEP)
-        b.draw(mut list, CAST, 1.0, bare)
+        b.draw(mut list, casts, 1.0, bare)
     }
     list.bind(5, GRAIN)
     list.bind(6, SHADE)
@@ -115,12 +119,14 @@ pub fn paint(mut list: stage.List, b: body.Body, frame: [f32]) {
         }
     }
     list.pass(ROUGH, stage.COLOR + stage.DEEP)
-    b.draw(mut list, PAINT, 0.0, bare)
+    if drifts { list.bind(9, FALLEN) } else if clouds { list.bind(9, LIGHT) }
+    b.draw(mut list, paints, 0.0, bare)
     list.settle(ROUGH, SHEET, stage.COLOR + stage.DEEP)
-    list.shrink(LOOK)
-    list.shrink(ABOUT)
-    list.bind(0, LOOK)
-    list.bind(1, ABOUT)
+    if drifts { hang_drift(mut list, b, storm) } else if clouds { hang_clouds(mut list, b, storm) }
+    list.shrink(look)
+    list.shrink(about)
+    list.bind(0, look)
+    list.bind(1, about)
     list.bind(2, DEEP)
     if squares {
         list.pass(FINDING, stage.COLOR)
@@ -136,5 +142,5 @@ pub fn paint(mut list: stage.List, b: body.Body, frame: [f32]) {
     list.pass(0, stage.COLOR)
     list.how(0)
     list.bind(3, CELLS)
-    list.draw(FINISH, NOTHING, 0, 3, 0, 0, [if squares { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0])
+    list.draw(if drifts { FINISH_DRIFT } else if clouds { FINISH_CLOUD } else { FINISH }, NOTHING, 0, 3, 0, 0, [if squares { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0])
 }

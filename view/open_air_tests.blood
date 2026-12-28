@@ -1,0 +1,22 @@
+namespace view
+
+test "far lightning is rare, soft and never without wind" {
+    let bright: u32 = 0
+    let flashes: u32 = 0
+    let before: f32 = 0.0
+    for i in 0..60000 {
+        let clock = i.to_f32() / 60.0
+        assert far_strike(clock, 0.0, 1.0)[0] == 0.0
+        assert far_strike(clock, 0.3, 0.0)[0] == 0.0
+        let now = far_strike(clock, 0.3, 1.0)[0]
+        assert now >= 0.0 && now < 0.75
+        // It never jumps from one picture to the next.
+        assert std.f32.abs(now - before) < 0.08
+        if before <= 0.0 && now > 0.0 { flashes += 1 }
+        if now > 0.05 { bright += 1 }
+        before = now
+    }
+    // A thousand seconds are 90 pieces of time.
+    assert flashes > 20 && flashes <= 91
+    assert bright > 0
+}

@@ -1,0 +1,384 @@
+// How the clouds of a meadow are lit and seen. body/drift.blood lays them on a map of the ground; here the eye walks over that map, through the low layer they hang in.
+//
+//   STREWN, BLOWN   the map: how high the cloud over each place stands above its foot, how much there is and where the foot lies, and how far the wind has carried it and how grown it is
+//
+//   FALLEN          how much of the light gets through to the grass, on the same map
+//
+// Everything after that is shared with the clouds of a plant: the pictures at half size, how they are joined with what stands in them, and the block of lumps.
+namespace medium
+
+const PAINT_DRIFT: u32 = 190
+const STREWING: u32 = 196
+const ROVING: u32 = 197
+const JOINING_DRIFT: u32 = 198
+const SHOWERING: u32 = 199
+const FINISH_DRIFT: u32 = 189
+const STREWN: u32 = 130
+const BLOWN: u32 = 131
+const FALLEN: u32 = 132
+const MAPPED: u32 = 130
+const FELL: u32 = 131
+const FALLING: u32 = 187
+/// The shade is soft, so it does with fewer points each way.
+const FALLEN_WIDE: u32 = 640
+
+/// So many programs do the clouds of a meadow need. The first makes the lumps, which all clouds have.
+pub const DRIFT_PROGRAMS: u32 = 8
+
+/// Hands one of them to the card, which goes on with it by itself.
+pub fn drift_program(mut book: shade.Book, which: u32) needs { stage.Card } {
+    if which == 0 { stage.Card.program(LUMPING, "lumping", book.join(whole()), book.join(lumping())) }
+    if which == 1 { stage.Card.program(PAINT_DRIFT + body.FIELD, "paint drifted", book.join(body.drifted_field()), book.join(drifted_surface(body.FIELD))) }
+    if which == 2 { stage.Card.program(STREWING, "strewing", book.join(body.strew()), book.join(strewn())) }
+    if which == 3 { stage.Card.program(ROVING, "roving", book.join(whole()), book.join(roving())) }
+    if which == 4 {
+        stage.Card.program(JOINING_DRIFT, "joining drift", book.join(whole()), book.join(joining_drift()))
+    }
+    if which == 5 { stage.Card.program(SHOWERING, "showering", book.join(body.shower()), book.join(dropping())) }
+    if which == 6 { stage.Card.program(FINISH_DRIFT, "finish drifted", book.join(whole()), book.join(drifted_finish())) }
+    if which == 7 { stage.Card.program(FALLING, "falling", book.join(whole()), book.join(falling())) }
+}
+
+/// The pictures of the map.
+pub fn drift_map() needs { stage.Card } {
+    stage.Card.picture(STREWN, stage.RGBA16F, stage.SMOOTH + stage.SIZES, body.MAP, body.MAP, 0, 0)
+    stage.Card.picture(BLOWN, stage.RGBA16F, stage.SMOOTH, body.MAP, body.MAP, 0, 1)
+    stage.Card.target(MAPPED, [STREWN, 0, 0, BLOWN, 0, 0], [])
+    stage.Card.picture(FALLEN, stage.RGBA8, stage.SMOOTH, FALLEN_WIDE, FALLEN_WIDE, 0, 1)
+    stage.Card.target(FELL, [FALLEN, 0, 0], [])
+}
+
+/// Draws once with each of them ahead of a change, as `cloud_first_draws` does for a plant. Answers false after the last.
+pub fn drift_first_draws(mut list: stage.List, b: body.Body, which: u32) -> bool {
+    if which == 0 { gather_drift(mut list, b) }
+    if which == 1 {
+        list.bind(5, GRAIN)
+        list.bind(6, SHADE)
+        list.bind(9, FALLEN)
+        list.pass(ROUGH, stage.COLOR + stage.DEEP)
+        b.first_blades(mut list, PAINT_DRIFT + body.FIELD)
+        list.settle(ROUGH, SHEET, stage.COLOR + stage.DEEP)
+    }
+    if which == 2 {
+        hang_drift(mut list, b, true)
+        list.bind(0, VEILED)
+        list.bind(1, VEILED_ABOUT)
+        list.pass(0, stage.COLOR)
+        list.how(0)
+        list.bind(3, CELLS)
+        list.draw(FINISH_DRIFT, NOTHING, 0, 3, 0, 0, NO_PUSH)
+    }
+    which < 2
+}
+
+fn swapped(text: str, from: str, to: str) -> str {
+    assert text.contains(from)
+    text.replace(from, to)
+}
+
+/// Whether clouds hang over a meadow in this frame.
+pub fn drifting(b: body.Body, frame: [f32]) -> bool { !rot.ON && b.drift.made && used(frame, body.CLOUD) }
+
+fn gather_drift(mut list: stage.List, b: body.Body) {
+    list.pass(MAPPED, stage.COLOR)
+    list.how(stage.ADD)
+    b.draw_drift(mut list, STREWING)
+    list.shrink(STREWN)
+    list.pass(FELL, 0)
+    list.how(0)
+    list.bind(3, STREWN)
+    list.draw(FALLING, NOTHING, 0, 3, 0, 0, NO_PUSH)
+}
+
+fn hang_drift(mut list: stage.List, b: body.Body, storm: bool) {
+    list.bind(0, LOOK)
+    list.bind(1, ABOUT)
+    list.bind(2, DEEP)
+    list.bind(3, STREWN)
+    list.bind(4, BLOWN)
+    list.bind(5, LUMPS)
+    list.pass(HALF, stage.COLOR)
+    list.how(0)
+    list.draw(ROVING, NOTHING, 0, 3, 0, 0, NO_PUSH)
+    list.pass(JOINED, stage.COLOR)
+    list.how(0)
+    list.bind(3, NEAR)
+    list.bind(4, FAR)
+    list.bind(6, DEEPS)
+    list.draw(JOINING_DRIFT, NOTHING, 0, 3, 0, 0, NO_PUSH)
+    if storm {
+        list.pass(RAINED, 0)
+        list.how(stage.TEST + stage.OVER)
+        b.draw_shower(mut list, SHOWERING)
+    }
+    list.bind(5, GRAIN)
+}
+
+// Notes on its text, which travels to the card without them:
+// - A blade is often thinner than a point, and such a point shows both it and what is behind. So each point takes the cloud before the nearest thing round it and the cloud
+//   before the farthest, by how much of the points round it (`near_part`) is as near. Otherwise every blade in a cloud would be a row of dark specks.
+// - Both come from the points of the half picture round it that are as far away. Blades stand in a cloud at every depth, so only a real step from one
+//   to the next parts two points of it.
+/// Puts the clouds over a meadow.
+fn joining_drift() -> shade.Piece {
+    shade.piece("joining_drift", [body.frame(), finds()], shade.Glsl"""
+        uniform sampler2D t3_near;
+        uniform sampler2D t4_far;
+        uniform sampler2D t6_deeps;
+        layout(location = 0) out vec4 look;
+        layout(location = 1) out vec4 about;
+        float far_of(ivec2 at) { return 6.0 / (60.05 - (texelFetch(t2_deep, clamp(at, ivec2(0), ivec2(screen_.xy) - 1), 0).r * 2.0 - 1.0) * 59.95); }
+        void main() {
+          ivec2 at = ivec2(gl_FragCoord.xy);
+          vec2 q = gl_FragCoord.xy * 0.5 - 0.5, all = vec2(1e-6);
+          ivec2 c = ivec2(floor(q)), most = textureSize(t3_near, 0) - 1;
+          float any = 0.0;
+          for (int i = 0; i < 4; ++i) any += texelFetch(t4_far, clamp(c + ivec2(i & 1, i >> 1) * 3 - 1, ivec2(0), most), 0).a + texelFetch(t4_far, clamp(c + ivec2(i & 1, i >> 1), ivec2(0), most), 0).a;
+          if (any <= 0.0) { look = texelFetch(t0_look, at, 0); about = texelFetch(t1_about, at, 0); return; }
+          float d[9], low = 100.0, high = 0.0, near_part = 0.0;
+          for (int i = 0; i < 9; ++i) { d[i] = far_of(at + ivec2(i % 3, i / 3) - 1); low = min(low, d[i]); high = max(high, d[i]); }
+          for (int i = 0; i < 9; ++i) near_part += d[i] - low <= high - d[i] ? (i == 4 ? 0.25 : i % 2 == 1 ? 0.125 : 0.0625) : 0.0;
+          vec2 f = q - vec2(c);
+          vec4 before = vec4(0.0), behind = vec4(0.0);
+          for (int i = 0; i < 16; ++i) {
+            ivec2 o = ivec2(i & 3, i >> 2) - 1, n = clamp(c + o, ivec2(0), most);
+            vec2 e = abs(vec2(o) - f), w = max(2.0 - e, 0.0), z = texelFetch(t6_deeps, n, 0).xy, a = abs(z - low), b = abs(z - high);
+            vec4 one = texelFetch(t3_near, n, 0), two = texelFetch(t4_far, n, 0);
+            vec2 k = w.x * w.y / (0.004 + 0.004 * vec2(low, high) + min(vec2(min(a.x, a.y), min(b.x, b.y)), 1.0));
+            before += (a.x < a.y ? one : two) * k.x;
+            behind += (b.x < b.y ? one : two) * k.y;
+            all += k;
+          }
+          vec4 cloud = mix(behind / all.y, before / all.x, near_part);
+          look = texelFetch(t0_look, at, 0) * (1.0 - cloud.a) + cloud;
+          about = texelFetch(t1_about, at, 0) * (1.0 - cloud.a) + vec4(0.25, 0.0, 0.0, ${AIRY}) * cloud.a;
+        }
+        """)
+}
+
+/// What a point of a meadow has for squares where it is cloud: a trace, by which the finish knows that this point has had its night already.
+/// Like all of `about` it counts for as much as the point is solid. Hazy grass far off would pass for squares otherwise.
+const AIRY: f32 = 0.2
+
+/// The paint of a meadow with clouds over it, for all of it or only its blades and soil: living grass in their shade.
+fn drifted_surface(shape: u32) -> shade.Piece {
+    let p = clouded_surface(shape, drift_weathering())
+    body.taught(move p, [], [("clear", shade.Glsl"if (airy) about.w = float(${AIRY}) * (1.0 - air.fresh) * look.a;")])
+}
+
+/// Night comes over a meadow in the finish. Where it lies under a storm it is dark already.
+fn drifted_finish() -> shade.Piece {
+    let p = body.taught(finish(), [], [("rain", " && glow.b <= 0.0")])
+    p.text = swapped(p.text, "- round_.w * 6.0", shade.Glsl"- max(round_.w - float(${AIRY}) * round_.a, 0.0) * 6.0")
+    p.text = swapped(p.text, "vec3 bare = color.rgb", shade.Glsl"float airy = about.w < 0.5 * c.a ? clamp(about.w / (float(${AIRY}) * c.a), 0.0, 1.0) : 0.0;\n          vec3 bare = color.rgb")
+    p.text = swapped(p.text, "/*~dusk*/(dusk(uv, screen_.w))", "mix(dusk(uv, screen_.w), vec3(1.0), airy)")
+    p
+}
+
+// Notes on its text, which travels to the card without them:
+// - The card adds up three numbers of a picture and never the fourth. So how grown a cloud is goes with the wind.
+/// A corner of the map handed on as color.
+fn strewn() -> shade.Piece {
+    shade.piece("strewn", [body.mapping()], shade.Glsl"""
+        in vec2 v_map;
+        flat in vec4 v_puff;
+        flat in vec3 v_go;
+        flat in vec4 v_more;
+        layout(location = 0) out vec4 bulk;
+        layout(location = 1) out vec4 goes;
+        void main() {
+          vec2 at = off_map(v_map), d = at - v_puff.xy, q = vec2(dot(d, wind.xy) / v_more.z, dot(d, vec2(-wind.y, wind.x))) / v_puff.z;
+          float w = 1.0 - dot(q, q);
+          if (w <= 0.0) discard;
+          float high = v_puff.w * v_more.x * sqrt(w) / grow_(length(at));
+          w *= w * v_more.x * v_more.w * (0.05 + high);
+          bulk = vec4(exp2(${body.HEAPED} * min(high, 0.62)) - 1.0, w, w * v_more.y, 0.0);
+          goes = w * vec4(v_go, 0.0);
+        }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - `Pile`: The cloud over a place on the ground, all in units that get larger with the distance from the first plant (`big`): how far its top stands above its foot, how high the
+//   place that was asked for lies over that foot, and what the map holds there.
+// - `inside`: How deep a place lies in it, below 0 outside. Its foot is level, and its top is as steep as the domes it is heaped from: a small one is steeper.
+// - `veil`: How much cloud lies between a place and its light, by a few looks along the way there.
+/// What lies on the map over a place.
+fn low_clouds() -> shade.Piece {
+    shade.piece("low_clouds", [body.frame(), body.ground(), body.mapping()], shade.Glsl"""
+        struct Pile { float top, high; vec4 a; };
+        Pile pile_at(sampler2D map, vec3 p, float low, float big) {
+          Pile c;
+          c.a = textureLod(map, on_map(p.xz), 0.0);
+          c.top = top_(c.a);
+          c.high = c.a.y > 1e-6 ? (p.y - low - c.a.z / c.a.y) / big : 1.0;
+          return c;
+        }
+        float inside(Pile c) { return min(mix(1.6, 0.62, smoothstep(0.05, 0.24, c.top)) * (c.top - c.high), c.high + 0.35 * c.top * smoothstep(0.0, 0.10, c.top)); }
+        float veil(sampler2D map, vec3 at, float low, float big, int looks) {
+          vec3 l = lamp();
+          float sum = 0.0, from = 0.0;
+          for (int i = 0; i < looks; ++i) {
+            float to = 0.055 * exp2(float(i) * 3.8 / float(looks - 1)), mid = 0.5 * (from + to);
+            Pile c = pile_at(map, at + l * mid, low, big);
+            if (c.top > 0.004) sum += smoothstep(0.0, 0.055, inside(c)) * (to - from);
+            from = to;
+          }
+          return sum;
+        }
+        """)
+}
+
+/// How much light gets through to the tips of the grass, worked out once for each place on the ground.
+fn falling() -> shade.Piece {
+    shade.piece("falling", [low_clouds()], shade.Glsl"""
+        uniform sampler2D t3_strewn;
+        out vec4 color;
+        void main() {
+          vec2 p = off_map(gl_FragCoord.xy / float($FALLEN_WIDE));
+          color = vec4(0.16 + 0.84 * exp(-11.0 * veil(t3_strewn, vec3(p.x, 0.14, p.y), 0.0, grow_(length(p)), 4)));
+        }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - `weathered`: Under a storm the grass is dark and cool, and it loses itself in the dark behind it. Lightning shows it for a moment.
+/// What low clouds do to the grass under them.
+fn drift_weathering() -> shade.Piece {
+    shade.piece("weathering", [body.frame(), body.mapping()], shade.Glsl"""
+        uniform sampler2D t9_light;
+        float veiled(vec3 at) { return texture(t9_light, on_map(at.xz)).r; }
+        vec3 weathered(vec3 c, vec3 at, bool heart) {
+          vec3 to = at - strike.xyz, dark = c * (heart ? vec3(0.55, 0.60, 0.70) : vec3(0.20, 0.25, 0.30));
+          dark += c * vec3(0.24, 0.27, 0.36) * strike.w * exp(-dot(to, to) * 1.6);
+          return mix(c, dark, weather_.x);
+        }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - The eye walks through the layer from its ceiling to whatever stands there, in steps that get longer with the distance, so all of them are about as long on the picture.
+//   Above the layer it falls straight down to it, as far as is safe over any hill.
+// - `cloud_at`, `close_at`: As in medium/mist.blood, but from the map. Lumps are as large as the cloud under them is high, and what the picture cannot hold of them fades to their
+//   mean. `out_` is how far they stand out at most.
+// - `lit`: The light is that of all clouds, but under a storm these lie low and are darker. How far a place lies under the
+//   top and over the foot is known here, so that is no guess, and a smaller copy of the map says how high the cloud stands round it: folds between two domes lie in their shade.
+//   By night (`soft`) the moon goes by how high a place stands in its heap and by broad lumps alone. Small ones in so hard a light would glitter as they rise, and look like coral.
+// - Far off the clouds thin out just as the grass under them does, and both go over into the air behind.
+/// The way over a meadow through its clouds to the eye.
+fn roving() -> shade.Piece {
+    shade.piece("roving", [low_clouds(), heaping(), shining()], shade.Glsl"""
+        uniform sampler2D t2_deep;
+        uniform sampler2D t3_strewn;
+        uniform sampler2D t4_blown;
+        layout(location = 0) out vec4 near_;
+        layout(location = 1) out vec4 far_;
+        layout(location = 2) out vec4 deeps;
+        const float SOLID = 125.0, LONG = 0.36;
+        float depth_of(ivec2 at) { return 6.0 / (60.05 - (texelFetch(t2_deep, clamp(at, ivec2(0), ivec2(screen_.xy) - 1), 0).r * 2.0 - 1.0) * 59.95); }
+
+        float out_(float top) { return 0.30 * min(top, 0.40); }
+        bool touches(vec3 p, float big) {
+          Pile c = pile_at(t3_strewn, p, ground_high(p.xz), big);
+          return c.top > 0.004 && inside(c) >= -out_(c.top);
+        }
+        float cloud_at(vec3 p, float low, float big, out Pile c, out Heap h, float fine) {
+          c = pile_at(t3_strewn, p, low, big);
+          float deep = inside(c);
+          if (c.top <= 0.004 || deep < -out_(c.top)) return -1.0;
+          h.large = min(c.top * 3.3, 1.25);
+          h.small = min(c.top * 4.4, 0.95);
+          vec4 go = textureLod(t4_blown, on_map(p.xz), 0.0) / c.a.y;
+          h.go = vec3(go.x, low, go.y);
+          h.build = go.z;
+          vec3 q = (p - h.go) / (LONG * big);
+          vec4 broad = lump_at(q.zxy * 0.47 - vec3(time.y * 0.003, 0.0, time.y * 0.012), max(fine - 1.0, 0.0));
+          h.broad = (broad.r - 0.69) * 0.125;
+          // Mist is torn into shreds.
+          return solid_(deep, lump_at(rising(q + (broad.agb - 0.5) * 0.10), fine), h) * mix(smoothstep(0.36, 0.58, broad.a), 1.0, smoothstep(0.1, 0.5, h.build));
+        }
+        float close_at(vec3 p, float low, float big, Heap h, float fine) {
+          Pile c = pile_at(t3_strewn, p, low, big);
+          return c.top <= 0.004 ? 0.0 : solid_(inside(c), lump_at(rising((p - h.go) / (LONG * big)), fine), h);
+        }
+
+        vec3 lit(vec3 p, float low, float big, Pile c, Heap h, float fine, float round_) {
+          vec3 l = lamp() * big;
+          // Mist is too thin for its lumps to throw shade, and has the same everywhere.
+          float soft = weather_.x, close_ = mix(0.026, 0.044, soft), to = distance(p, strike.xyz);
+          if (h.build >= 0.2 && soft < 1.0) close_ = close_at(p + l * 0.012, low, big, h, fine) * 0.022 + close_at(p + l * 0.044, low, big, h, fine + 1.0) * 0.050;
+          if (h.build >= 0.2 && soft > 0.0) close_ = mix(close_, 0.046 - 0.032 * smoothstep(0.40, 0.95, c.high / max(c.top, round_)) + close_at(p + l * 0.060, low, big, h, fine + 2.5) * 0.026, soft);
+          h.high = mix(h.high, max(0.7 * h.broad * h.large + 0.15 * h.high, -0.022), soft);
+          float above = exp(-max(max(c.top, round_) - c.high, 0.0) * 11.0), below = exp(-max(c.high, 0.0) * 9.0);
+          float thick_ = (veil(t3_strewn, p + l * 0.06, low, big, 3) / big + close_) * mix(56.0, 92.0, soft) / (1.0 + 0.05 * distance(p, eye.xyz));
+          return shone(h, thick_, 0.36 * soft, mix(above, 0.25 + 0.75 * above, soft), below, 0.0, 40.0 * exp(-to * vec3(4.6, 4.45, 4.3)) + 0.16 * exp(-to * 1.2)) * mix(1.0, 0.72, soft);
+        }
+
+        void main() {
+          near_ = far_ = vec4(0.0);
+          ivec2 first = ivec2(gl_FragCoord.xy) * 2;
+          float d[4] = float[4](depth_of(first), depth_of(first + ivec2(1, 0)), depth_of(first + ivec2(0, 1)), depth_of(first + 1));
+          float da = min(min(d[0], d[1]), min(d[2], d[3])), db = max(max(d[0], d[1]), max(d[2], d[3]));
+          deeps = vec4(da, db, 0.0, 1.0);
+          // A tip that comes no farther out of a cloud than this is still in it, or it would lie there as a speck.
+          da *= 1.018; db *= 1.018;
+          vec3 ahead = vec3(eye_lens[0].w, eye_lens[1].w, eye_lens[2].w), right = normalize(cross(ahead, vec3(0.0, 1.0, 0.0))), up = cross(right, ahead);
+          vec2 middle = vec2(dot(vec3(eye_lens[0].x, eye_lens[1].x, eye_lens[2].x), ahead), dot(vec3(eye_lens[0].y, eye_lens[1].y, eye_lens[2].y), ahead));
+          vec2 at = (vec2(first) + 1.0) / screen_.xy * 2.0 - 1.0 - middle;
+          vec3 way = ahead + (right * at.x * screen_.x / screen_.y + up * at.y) * eye.w;
+          float long_ = length(way), t = 0.10 + 0.09 * length(eye.xyz), met = 0.0, was = 0.0, now = 0.0, end = min(db, 36.0), falls = 0.45 * length(way.xz) - min(way.y, 0.0);
+          ivec2 odd = ivec2(gl_FragCoord.xy) & 1;
+          float shift = (float((odd.x ^ odd.y) * 2 + odd.y) + 0.5) * 0.25;
+          vec4 sum = vec4(0.0);
+          float foot_ = 0.24;
+          bool cut = false, inside = false, close_ = false;
+          for (int i = 0; i < 220 && t < end && sum.a < 0.97; ++i) {
+            if (!cut && t > da) { near_ = sum; cut = true; }
+            was = now; now = t;
+            vec3 p = eye.xyz + way * t;
+            float low = ground_high(p.xz), over = p.y - low - ceiling_(p.xz);
+            if (over > 0.0) {
+              if (way.y > 0.45 * length(way.xz)) break;
+              t += max(over / falls, 0.012 * t);
+              inside = false;
+              continue;
+            }
+            float step_ = max(0.0065, 0.0165 * t * (1.0 + 0.035 * t)) * (close_ ? foot_ : 1.0);
+            if (!inside) { inside = true; t += step_ * shift; now = t; continue; }
+            // What is empty all round, or lies well below, is passed in long steps, and nothing can hide in one. Once a step has come into a cloud, the place where the cloud begins is
+            // sought out, and the finer steps set out from there. Their pattern would be seen on it otherwise.
+            float r = length(p.xz), big = grow_(r), point = 2.0 * map_.y / map_.z * sqrt(1.0 + r * r / (map_.x * map_.x));
+            float rough = max(log2(3.0 * step_ * long_ / point), 0.0);
+            vec4 wide = textureLod(t3_strewn, on_map(p.xz), rough);
+            // No single place in such a point can stand higher than if all that was added up there stood on it.
+            if (wide.x * exp2(2.0 * rough) < 0.06 || p.y - low > 0.30 + big * 1.35 * log2(1.0 + wide.x * exp2(2.0 * rough)) / ${body.HEAPED} && wide.z < 0.30 * wide.y) { t += 3.0 * step_; close_ = false; continue; }
+            Pile c;
+            Heap h;
+            float fine = max(log2(t * eye.w * 2.0 / screen_.y / (LONG * big) * float($LUMPS_WIDE)), 0.0), thick_ = cloud_at(p, low, big, c, h, fine);
+            bool meets = thick_ >= 0.0;
+            if (meets && !close_) {
+              close_ = true;
+              for (int k = 0; k < 5; ++k) { float half_ = 0.5 * (was + t); if (touches(eye.xyz + way * half_, big)) t = half_; else was = half_; }
+              met = t;
+              foot_ = mix(0.80, 0.24, smoothstep(0.1, 0.4, h.build));
+              t = was + step_ * foot_ * shift;
+              now = was;
+              continue;
+            }
+            if (!meets && t > met) close_ = false;
+            if (meets) foot_ = mix(0.80, 0.24, smoothstep(0.1, 0.4, h.build));
+            if (thick_ > 0.004) {
+              float part = 1.0 - exp(-thick_ * mix(0.014 * smoothstep(0.0, 0.07, c.top), 1.0, h.build * h.build) * SOLID / big * step_ * long_);
+              float left = 1.0 - 0.94 * smoothstep(0.06, 0.80, 1.0 - exp(-max(t * long_ - 3.0, 0.0) * 0.055));
+              float round_ = top_(textureLod(t3_strewn, on_map(p.xz), max(log2(0.22 * big / point), 0.0)));
+              vec4 more = vec4(lit(p, low, big, c, h, fine, round_), 1.0) * part * left * (1.0 - sum.a);
+              if (!cut && t + step_ > da) { near_ = sum + more * clamp((da - t) / step_, 0.0, 1.0); cut = true; }
+              sum += more;
+            }
+            t += step_;
+          }
+          near_ = seen(cut ? near_ : sum);
+          far_ = seen(sum);
+        }
+        """)
+}

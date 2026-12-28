@@ -1,0 +1,279 @@
+// The clouds of a plant, as far as a body knows them: which puffs hang where, and the volume they are laid into. What light does in there is the medium's affair.
+// Nothing here is made before cloud is first asked for, and a build that knows rot has none of it.
+namespace body
+
+/// The number of the medium, as in web/plant.js.
+pub const CLOUD: u32 = 3
+
+/// Numbers for the card, apart from those every body has.
+const PUFFS: u32 = 20
+const WEATHER: u32 = 21
+const DROPS: u32 = 21
+/// How long one step of the volume is, unless a plant is so large that it would not fit its picture.
+const VOXEL: f32 = 0.021
+/// The widest picture the slices of a volume lie on.
+const SLICES_WIDE: u32 = 2048
+/// A puff lies in so many slices at most, and so many drops fall from it.
+const DEEPEST: u32 = 40
+pub const FALLING: u32 = 7
+/// How much farther a puff reaches than the cloud one sees: lumps stand out of it that far at most.
+const OUT: f32 = 1.48
+/// So far behind a front the last leaf there is a cloud, or the last cloud a leaf again.
+pub const AIRING: f32 = 0.85
+/// Air round all puffs, as far as wind and a finger may push them.
+const AROUND_THEM: f32 = 0.15
+
+/// The clouds on the card: how many puffs, and where their volume lies.
+@derive(Copy)
+pub struct Clouds {
+    pub many: u32
+    low: [f32; 3]
+    voxel: f32
+    pub across: u32
+    pub high: u32
+    pub deep: u32
+    /// So many slices lie beside each other on the picture.
+    columns: u32
+}
+
+pub const NO_CLOUDS: Clouds = Clouds { many: 0, low: [0.0, 0.0, 0.0], voxel: 1.0, across: 2, high: 2, deep: 2, columns: 1 }
+
+/// The size of the picture that holds the slices, or with `part` 2 of one with half as many steps each way.
+pub fn Clouds.sheet(c: Clouds, part: u32) -> (u32, u32) { (c.across / part * c.columns, c.high / part * ((c.deep / part + c.columns - 1) / c.columns)) }
+
+/// Rounded up to an even number, since light takes half as many steps.
+fn even(v: f32) -> u32 { (v * 0.5).to_u32() * 2 + 2 }
+
+fn Clouds.lay(puffs: [growth.Puff], p: growth.Plant) -> Clouds needs { stage.Card } {
+    if puffs.len() == 0 { return NO_CLOUDS }
+    let words: Vec<u32> = []
+    let low = [100.0f32, 100.0, 100.0]
+    let high = [-100.0f32, -100.0, -100.0]
+    for i in 0..puffs.len() {
+        let q = puffs[i]
+        let at = growth.add(p.at(q.axis, q.sap).at, q.off)
+        for k in 0..3 {
+            low[k] = std.num.min(low[k], at[k] - q.size * OUT - AROUND_THEM)
+            high[k] = std.num.max(high[k], at[k] + q.size * OUT + AROUND_THEM)
+        }
+        for v in [q.axis.to_f32(), q.sap, q.birth, q.span, q.off[0], q.off[1], q.off[2], q.size, q.bud[0], q.bud[1], q.bud[2], q.seed, q.bloom, q.loose, q.whole, 0.0] { words.push(f(v)) }
+    }
+    let far_ = growth.sub(high, low)
+    let voxel = std.num.max(VOXEL, std.num.max(far_[0], std.num.max(far_[1], far_[2])) / 150.0)
+    let (across, tall, deep) = (even(far_[0] / voxel), even(far_[1] / voxel), even(far_[2] / voxel))
+    stage.Card.words(PUFFS, stage.VERTICES, words)
+    stage.Card.room(WEATHER, stage.BLOCK, weather_block().words * 4)
+    let l = stage.Layout.new()
+    for k: u32 in 0..4 { l.each(k, PUFFS, 4, stage.F32, 64, k * 16) }
+    l.make(DROPS, 0)
+    Clouds { many: puffs.len().to_u32(), low, voxel, across, high: tall, deep, columns: SLICES_WIDE / across }
+}
+
+/// Lays the clouds of a plant on the card.
+pub fn Body.cloud_over(mut b: Body, p: growth.Plant, puffs: [growth.Puff]) needs { stage.Card } { b.clouds = Clouds.lay(puffs, p) }
+
+fn weather_block() -> shade.Block {
+    let b = shade.Block.new("B1_weather")
+    let _ = b.four("vol_low")
+    let _ = b.four("vol_many")
+    let _ = b.four("weather_")
+    let _ = b.four("strike")
+    b
+}
+
+/// `night` is how stormy it is, 0 to 1, and `strike` where lightning lights a cloud from inside, and how strongly.
+pub fn Body.weather(b: Body, mut list: stage.List, night: f32, strike: [f32; 4]) {
+    let c = b.clouds
+    if c.many == 0 { return }
+    list.fill(WEATHER, 0, [c.low[0], c.low[1], c.low[2], c.voxel, c.across.to_f32(), c.high.to_f32(), c.deep.to_f32(), c.columns.to_f32(), night, 0.0, 0.0, 0.0, strike[0], strike[1], strike[2], strike[3]])
+    list.tie(1, WEATHER)
+}
+
+/// Every puff once: `program` lays it into the volume, or lets it rain, with `each` corners.
+fn Body.each_puff(b: Body, mut list: stage.List, program: u32, each: u32) {
+    list.bind(0, SPINE)
+    list.bind(1, AXES)
+    list.bind(2, WAYS)
+    list.draw(program, DROPS, 0, each, 0, b.clouds.many, [0.0, 0.0, 0.0, 0.0])
+}
+
+/// A few corners of one shape, for the first draw with its program. The shapes of a field have no cloud.
+pub fn Body.first_corners(b: Body, mut list: stage.List, programs: u32, shape: u32, lens: f32) {
+    list.how(stage.TEST + stage.WRITE)
+    list.bind(0, SPINE)
+    list.bind(1, AXES)
+    list.bind(2, WAYS)
+    if shape == STEM && b.faces > 0 { list.draw(programs + STEM, STEMS, 0, 3, 0, 0, [lens, 0.0, 0.0, 0.0]) }
+    if shape == ORGAN && b.organs[1] > 0 { list.draw(programs + ORGAN, SHEETS, 0, 6, b.organs[0], 1, [lens, ACROSS.to_f32(), LONG.to_f32(), 0.0]) }
+    if shape == MOSS && b.organs[2] > 0 { list.draw(programs + MOSS, TUFTS, 0, 3, b.organs[0] + b.organs[1], 1, [lens, 0.0, 0.0, 0.0]) }
+    if shape == HULL && b.hull > 0 {
+        list.bind(3, PLACES)
+        list.draw(programs + HULL, SKIN, 0, 3, 0, 0, [lens, 0.0, 0.0, 0.0])
+    }
+}
+
+pub fn Body.draw_puffs(b: Body, mut list: stage.List, program: u32) { b.each_puff(mut list, program, DEEPEST * 6) }
+
+pub fn Body.draw_rain(b: Body, mut list: stage.List, program: u32) { b.each_puff(mut list, program, FALLING * 6) }
+
+// Notes on its text, which travels to the card without them:
+// - `vol_low`: The lowest corner of the volume, and how long a step in it is. `vol_many`: Its steps each way, and how many slices lie beside each other.
+// - `weather_`: How stormy it is. `strike`: Where lightning is, and how strong.
+// - `lamp`: Where the light in the clouds comes from: the sun by day, a little more from the side than it falls on a leaf so that lumps throw shade on each other, and by night a moon that stands behind the plant, just where the sky has it, so only crowns catch it.
+// - `part`: 1 for the volume of the puffs, 2 for that of the light, which has half the steps.
+// - `volume`: Any place between the steps, smooth all three ways: the card does it across and up, and two slices are mixed.
+/// The volume that all puffs of a plant share.
+pub fn weather() -> shade.Piece {
+    let block = weather_block().piece()
+    block.needs = []
+    shade.piece("weather", [block, frame()], shade.Glsl"""
+        vec3 lamp() { return normalize(mix(vec3(-0.70, 0.70, 0.14), vec3(-0.40, 0.78, -0.48), weather_.x)); }
+        vec4 volume(sampler2D slices, vec3 at, float part) {
+          vec3 many = vol_many.xyz / part, q = clamp((at - vol_low.xyz) / (vol_low.w * part), vec3(0.5), many - 0.5);
+          float z = q.z - 0.5, low = floor(z);
+          vec2 whole = vec2(textureSize(slices, 0));
+          float one = low, two = min(low + 1.0, many.z - 1.0), c = vol_many.w;
+          return mix(textureLod(slices, (vec2(mod(one, c), floor(one / c)) * many.xy + q.xy) / whole, 0.0),
+                     textureLod(slices, (vec2(mod(two, c), floor(two / c)) * many.xy + q.xy) / whole, 0.0), z - low);
+        }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - `clouded`: How far a place has gone over to cloud, 0 to 1. It comes in behind a front and not all at once.
+// - A puff leaves its bud on a thread of mist (`from`), rises to its place and swells. `build` says how much of a cloud it is by now: a torn wisp at first, full and round in
+//   the end. What `rides` on a cloud comes out of the top of it and is round from the first.
+// - `blown`: How far wind carries it. What belongs to a flower goes neither before its face nor in over its heart.
+// - `go`: How far it is from where it would hang in still air. The lumps of the cloud go with it.
+/// Where every puff is, and how much of it there is.
+fn puffing() -> shade.Piece {
+    shade.piece("puffing", [spine(), weather()], shade.Glsl"""
+        layout(location = 0) in vec4 o_place;
+        layout(location = 1) in vec4 o_off;
+        layout(location = 2) in vec4 o_bud;
+        layout(location = 3) in vec4 o_more;
+        struct Puff { vec3 at, go, from; float thread, size, build, life; };
+        Puff puff_() {
+          int axis = int(o_place.x);
+          vec3 passed = passed_at(axis, o_place.y, length(o_bud.xyz));
+          Puff q;
+          q.life = min(clamp((time.x - o_place.z) / o_place.w, 0.0, 1.0), clouded(passed));
+          float rides = step(0.4, o_more.y) * o_more.z, up = smoothstep(0.05, mix(mix(0.80, 0.45, o_more.x), 1.0, rides), q.life), stir = 1.5 * wind.z / (wind.z + 0.125), t = time.y * 0.55 + o_bud.w * 40.0;
+          Spot s = spot(axis, min(o_place.y, tip_of(axis)), passed);
+          vec4 a = texelFetch(t1_axes, ivec2(axis, 0), 0);
+          float place = clamp((o_place.y - a.z) / a.w, 0.0, a.y - 1.0);
+          int i = int(a.x) + min(int(place), int(a.y) - 2);
+          vec3 rest = mix(spine_(i, 0).xyz, spine_(i + 1, 0).xyz, place - float(i - int(a.x)));
+          q.size = max(o_off.w * mix(mix(0.22, 0.45, rides), 1.0, smoothstep(0.15, 1.0, q.life)), mix(0.046, 0.034, o_more.x)) * $OUT;
+          q.from = s.at + o_bud.xyz * mix(smoothstep(0.0, 0.5, q.life), 1.0, rides);
+          q.at = q.from + (o_off.xyz - o_bud.xyz) * up;
+          vec3 f = force(q.at, passed), finger = pressed(q.at, 0.10);
+          vec3 blown = vec3(f.x, 0.0, f.z) * (0.05 + 0.18 * o_more.y) * up;
+          if (o_more.x > 0.0) {
+            vec3 face = normalize(o_bud.xyz), out_ = normalize(o_off.xyz - face * dot(o_off.xyz, face));
+            blown -= face * max(dot(blown, face), 0.0) + out_ * min(dot(blown, out_), 0.0);
+          }
+          q.at += blown + vec3(finger.x, 0.25 * finger.y, finger.z) * 0.09;
+          q.at += stir * 0.10 * q.size * vec3(sin(t), sin(t * 0.83 + 2.0), sin(t * 0.71 + 4.0));
+          q.go = q.at - rest - o_off.xyz;
+          q.build = smoothstep(mix(0.25, 0.0, rides), mix(0.95, 0.30, rides), q.life) * o_more.z;
+          q.from = mix(q.from, q.at, 0.6 * q.build);
+          q.thread = mix(0.046, 0.030, o_more.x) * $OUT;
+          return q;
+        }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - A leaf has shut itself before its cloud is whole, and opens again only once that has thinned. Between the two there is always some of both.
+/// How much of a place is cloud by now, and how far a leaf there has shut itself.
+pub fn clouded() -> shade.Piece {
+    shade.piece("clouded", [frame()], shade.Glsl"""
+        float airs(vec3 passed, vec2 comes, vec2 goes) {
+          float c = mediums.x == ${CLOUD.to_f32()} ? 1.0 : 0.0;
+          for (int i = 0; i < 3; ++i) if (passed[i] > 0.0) { bool to = mediums[i + 1] == ${CLOUD.to_f32()}; vec2 e = to ? comes : goes; c = mix(c, to ? 1.0 : 0.0, smoothstep(e.x, e.y, passed[i])); }
+          return c;
+        }
+        float clouded(vec3 passed) { return airs(passed, vec2(0.12, $AIRING), vec2(0.0, 0.62)); }
+        float shuts(vec3 passed) { return airs(passed, vec2(0.0, 0.52), vec2(0.20, $AIRING)); }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - A puff is one square in each slice it reaches, with room for its thread to `curl`, cut off at the edge of the slice, or it would run over into the next one.
+/// Lays the puffs into the volume, slice by slice.
+pub fn splat() -> shade.Piece {
+    shade.piece("splat", [clouded(), puffing()], shade.Glsl"""
+        out vec3 v_at;
+        flat out vec4 v_puff;
+        flat out vec4 v_from;
+        flat out vec4 v_go;
+        flat out vec3 v_more;
+        void main() {
+          Puff q = puff_();
+          gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+          v_at = vec3(0.0); v_puff = vec4(q.at, q.size); v_from = vec4(q.from, q.thread); v_go = vec4(q.go, q.build); v_more = vec3(o_more.x, smoothstep(0.02, 0.16, q.life), o_bud.w);
+          float curl = 0.14 * distance(q.at, q.from);
+          vec3 low = (min(q.at - q.size, q.from - q.thread) - curl - vol_low.xyz) / vol_low.w, high = (max(q.at + q.size, q.from + q.thread) + curl - vol_low.xyz) / vol_low.w;
+          float z = ceil(low.z - 0.5) + float(gl_VertexID / 6);
+          if (q.life <= 0.02 || z < 0.0 || z >= vol_many.z || z + 0.5 > high.z) return;
+          int k = gl_VertexID % 6;
+          vec2 at = clamp(vec2(k == 1 || k == 2 || k == 4 ? high.x : low.x, k == 2 || k == 4 || k == 5 ? high.y : low.y), vec2(0.0), vol_many.xy);
+          float rows = ceil(vol_many.z / vol_many.w);
+          v_at = vol_low.xyz + vec3(at, z + 0.5) * vol_low.w;
+          gl_Position = vec4((vec2(mod(z, vol_many.w), floor(z / vol_many.w)) * vol_many.xy + at) / (vol_many.xy * vec2(vol_many.w, rows)) * 2.0 - 1.0, 0.0, 1.0);
+        }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - Drops leave the foot of a grown cloud one after the other and fall to the soil, a little aslant in the wind. Each is a line too thin to have a shape.
+/// Rain out of the clouds of a storm.
+pub fn rain() -> shade.Piece {
+    shade.piece("rain", [clouded(), puffing(), chances()], shade.Glsl"""
+        out vec2 v_uv;
+        flat out float v_light;
+        void main() {
+          Puff q = puff_();
+          int n = gl_VertexID / 6, k = gl_VertexID % 6;
+          vec3 d = dice(uvec3(uint(gl_InstanceID), uint(n), 5u)), e = dice(uvec3(uint(gl_InstanceID), uint(n), 9u));
+          float heavy = q.build * weather_.x * step(o_more.x, 0.5) * step(o_more.y, 0.5) * smoothstep(0.05, 0.09, o_off.w);
+          gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+          v_uv = vec2(0.0); v_light = 0.0;
+          float turn = d.x * 6.283, out_ = sqrt(d.y) * q.size * 0.75, from = q.at.y - 0.35 * q.size, fall = from + 0.02, pace = 0.95 + 0.25 * e.x;
+          if (heavy <= 0.02 || fall < 0.05) return;
+          float gone = fract(time.y * pace / (fall + 0.35) + d.z) * (fall + 0.35);
+          if (gone > fall) return;
+          vec3 at = vec3(q.at.x + cos(turn) * out_, from - gone, q.at.z + sin(turn) * out_), lean = vec3(wind.x, 0.0, wind.y) * wind.z * 0.22;
+          at += lean * gone;
+          vec2 uv = vec2(k == 1 || k == 2 || k == 4 ? 1.0 : -1.0, k == 2 || k == 4 || k == 5 ? 1.0 : 0.0);
+          vec3 ahead = vec3(eye_lens[0].w, eye_lens[1].w, eye_lens[2].w), side = normalize(cross(ahead, vec3(0.0, 1.0, 0.0)));
+          float point = dot(at - eye.xyz, ahead) * eye.w * 2.0 / screen_.y, half_ = max(0.0011, 0.6 * point);
+          at += (vec3(0.0, 1.0, 0.0) - lean) * uv.y * (0.030 + 0.030 * e.y) + side * uv.x * half_;
+          v_uv = uv;
+          v_light = heavy * (0.0011 / half_) * smoothstep(0.0, 0.06, gone) * (0.5 + 0.5 * e.z);
+          gl_Position = eye_lens * vec4(at, 1.0);
+        }
+        """)
+}
+
+/// The shapes of a body whose leaves have shut themselves into buds again, wherever they are cloud, and whose petals have gone up in it.
+pub fn clouded_shapes() -> Vec<shade.Piece> {
+    let buds = taught(organ(), [clouded()], [("buds", """
+          float mist = shuts(passed - length(o_off.xyz));
+          if (mist > 0.0 && kind == LEAF) {
+            vec3 out_ = normalize(o_off.xyz);
+            float shut_ = smoothstep(0.0, 0.7, mist);
+            size *= mix(1.0, min(0.20, 0.036 / max(size, 0.01)), shut_);
+            toward = normalize(mix(toward, out_ + 0.5 * s.along, shut_));
+            face = mix(face, -s.along, shut_);
+            roll = mix(roll, 7.0, shut_);
+            bend = mix(bend, vec2(0.25, -0.5), shut_);
+            open_ = mix(open_, 0.55, shut_);
+          }
+          if (mist > 0.0 && kind == LEAFLET) size *= mix(1.0, 0.85, mist);
+          if (mist > 0.0 && kind == PETAL) size *= max(1.0 - 1.4 * mist, 0.001);
+          if (mist > 0.0 && kind == BUD) size *= mix(1.0, 0.42, mist);
+          """)])
+    [stem(), buds, field(), hull(), moss()]
+}

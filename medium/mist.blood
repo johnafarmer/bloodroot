@@ -1,0 +1,327 @@
+// What a cloud looks like: its lumps, the light in it and the way through it to the eye. medium/cloud.blood says in which order all of this is drawn.
+namespace medium
+
+/// The lumps repeat after so many units of the world, and lie on a block of so many points each way.
+const LUMPS_LONG: f32 = 0.42
+const LUMPS_WIDE: u32 = 96
+
+// Notes on its text, which travels to the card without them:
+// - `lumps`: How near a place lies to one of the scattered middles of a grid that begins again after `many`: 1 in the middle. Clouds are heaps of round things, so their
+//   noise is round as well.
+// - `hills`: Soft chance for the torn rim of a wisp.
+/// One slice of the block of lumps. Red, green and blue are lumps, each half as large as the one before, and the last is soft hills.
+fn lumping() -> shade.Piece {
+    shade.piece("lumping", [], shade.Glsl"""
+        uniform vec4 push[1];
+        out vec4 color;
+        vec3 dice(ivec3 c, int many, uint salt) {
+          uvec3 v = uvec3((c + many) % many) + salt * 101u;
+          v = v * 1664525u + 1013904223u;
+          v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+          v ^= v >> 16u;
+          v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+          return vec3(v >> 8u) / 16777216.0;
+        }
+        float lumps(vec3 p, int many) {
+          p *= float(many);
+          ivec3 c = ivec3(floor(p));
+          float near_ = 9.0;
+          for (int i = 0; i < 27; ++i) {
+            ivec3 n = c + ivec3(i % 3, i / 3 % 3, i / 9) - 1;
+            vec3 d = vec3(n) + dice(n, many, uint(many)) - p;
+            near_ = min(near_, dot(d, d));
+          }
+          return clamp(1.0 - near_, 0.0, 1.0);
+        }
+        float hill(vec3 p, int many) {
+          p *= float(many);
+          ivec3 c = ivec3(floor(p));
+          vec3 f = p - vec3(c);
+          f = f * f * (3.0 - 2.0 * f);
+          float s = 0.0;
+          for (int i = 0; i < 8; ++i) {
+            ivec3 n = ivec3(i & 1, i >> 1 & 1, i >> 2);
+            vec3 w = mix(1.0 - f, f, vec3(n));
+            s += dice(c + n, many, 3u).x * w.x * w.y * w.z;
+          }
+          return s;
+        }
+        void main() {
+          vec3 p = vec3(gl_FragCoord.xy, push[0].x + 0.5) / float($LUMPS_WIDE);
+          color = vec4(lumps(p, 4), lumps(p, 9), lumps(p, 19), hill(p, 5) * 0.5 + hill(p, 10) * 0.3 + hill(p, 20) * 0.2);
+        }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - A puff hangs on a thread of mist that runs from its bud and widens toward it. `u` is how far along that thread a place lies. A full cloud has drawn its thread in.
+// - A thread curls, and the more it does the longer it is.
+/// A corner of the volume handed on as color.
+fn splatted() -> shade.Piece {
+    shade.piece("splatted", [], shade.Glsl"""
+        in vec3 v_at;
+        flat in vec4 v_puff;
+        flat in vec4 v_from;
+        flat in vec4 v_go;
+        flat in vec3 v_more;
+        layout(location = 0) out vec4 bulk;
+        layout(location = 1) out vec4 goes;
+        layout(location = 2) out vec4 tint;
+        void main() {
+          vec3 ball = (v_at - v_puff.xyz) / v_puff.w, long_ = v_puff.xyz - v_from.xyz;
+          // Its foot is flatter than its crown.
+          if (ball.y < 0.0) ball.y *= 1.0 + 0.40 * v_go.w;
+          float far = dot(long_, long_), u = clamp(dot(v_at - v_from.xyz, long_) / max(far, 1e-6), 0.0, 1.0), turn = v_more.z * 40.0 + u * 5.0, w = 1.0 - dot(ball, ball), r = v_puff.w;
+          float thin = mix(v_from.w, max(v_from.w, 0.6 * r), u * u);
+          vec3 thread = (v_at - v_from.xyz - long_ * u - vec3(sin(turn), 0.6 * sin(turn * 1.3 + 1.0), cos(turn)) * u * (1.0 - u) * 0.55 * sqrt(far)) / thin;
+          float drawn = 1.0 - dot(thread, thread);
+          float k = smoothstep(-0.25, 0.25, drawn - w);
+          w = max(w, drawn); r = mix(r, thin, k); u = mix(1.0, u, k);
+          if (w <= 0.0) discard;
+          w *= w * v_more.y;
+          bulk = vec4(w, w * v_go.w, w * r, 0.0);
+          tint = vec4(w * v_more.x, 0.0, 0.0, 0.0);
+          goes = vec4(w * v_go.xyz * u, 0.0);
+        }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - `lump_at`: The lumps at a place, between two slices of the block. `fine` leaves out what the picture cannot hold.
+// - `Heap`: What is known of a place in a cloud: where it rests in still air, the broad lumps there, how far its lumps stand out, and how large they may be.
+// - `solid_`: How thick the cloud is, 0 to 1, so `deep` inside its puffs. Lumps stand on lumps, each kind half as large and half as high as the one before.
+// - `rising`: Lumps ride on the cloud and rise through it slowly, so it boils and never slides.
+/// What the clouds of a plant and those of a meadow have in common: the lumps on them.
+fn heaping() -> shade.Piece {
+    shade.piece("heaping", [body.frame()], shade.Glsl"""
+        uniform sampler2DArray t5_lumps;
+        struct Heap { vec3 go; float broad, high, large, small, build; };
+        vec4 lump_at(vec3 p, float fine) {
+          float z = fract(p.z) * float($LUMPS_WIDE) - 0.5, low = floor(z);
+          float n = float($LUMPS_WIDE);
+          return mix(textureLod(t5_lumps, vec3(p.xy, mod(low, n)), fine), textureLod(t5_lumps, vec3(p.xy, mod(low + 1.0, n)), fine), z - low);
+        }
+        float solid_(float deep, vec4 n, inout Heap h) {
+          h.high = (h.broad + (n.r - 0.69) * 0.085) * h.large + ((n.g - 0.69) * 0.052 + (n.b - 0.69) * 0.024) * h.small;
+          return smoothstep(0.0, mix(0.024, 0.016, h.build), deep + mix((n.a - 0.44) * 0.11 * h.small, h.high, smoothstep(0.1, 0.5, h.build)));
+        }
+        vec3 rising(vec3 q) { return q - vec3(time.y * 0.004, time.y * 0.034, 0.0); }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - `film`: As medium/living.blood has it, so that a cloud and the stem it hangs from are seen by the same eye.
+// - `shone`: `thick_` is how much cloud light has come through, `above` how much of the sky a place sees, `below` of the ground, and `bloom` how much of it is a flower.
+// - By day: sun, softened by all that is scattered inside, sky from above, and the green of the ground from below.
+// - By night: a moon on the crown, slate below it, a cold gleam on what looks to the front (`face`), most of it round the hearts of the flowers, and now and then lightning inside. Lumps soften that and never cut it into points.
+/// The light in both. It goes behind the piece that has the weather.
+fn shining() -> shade.Piece {
+    shade.piece("shining", [], shade.Glsl"""
+        vec3 film(vec3 c) { return clamp(c / (c + 0.165) * 1.03, 0.0, 1.0); }
+        vec4 seen(vec4 c) { return c.a > 0.0 ? vec4(film(c.rgb / c.a) * c.a, c.a) : vec4(0.0); }
+        vec3 shone(Heap h, float thick_, float face, float above, float below, float bloom, vec3 lightning) {
+          float fold = mix(1.0, smoothstep(-0.080, 0.035, h.high), h.build);
+          float direct = (0.74 * exp(-thick_) + 0.16 * exp(-thick_ * 0.28) + 0.06 * exp(-thick_ * 0.06)) * mix(0.55, 1.0, fold), open = (0.30 + 0.70 * above) * mix(0.55, 1.0, fold);
+          vec3 own = mix(vec3(1.0), vec3(0.80, 0.64, 0.98), bloom);
+          vec3 day = vec3(2.05, 1.74, 1.30) * own * direct + mix(vec3(0.110, 0.212, 0.450), vec3(0.190, 0.140, 0.385), bloom) * open + vec3(0.060, 0.070, 0.045) * below;
+          vec3 night = vec3(1.00, 1.28, 1.75) * own * direct * direct + mix(vec3(0.026, 0.034, 0.050), vec3(0.050, 0.030, 0.082), bloom) * open * mix(0.30, 1.0, fold * fold) + vec3(0.004, 0.007, 0.006) * below;
+          night += mix(vec3(0.007, 0.009, 0.013), vec3(0.082, 0.098, 0.158), bloom * bloom) * (0.12 + 1.9 * face) * mix(0.15, 1.0, fold * fold);
+          night += vec3(0.40, 0.45, 0.54) * strike.w * exp(-clamp(h.high + 0.03, -0.05, 0.08) * 14.0) * lightning;
+          return mix(day, night, weather_.x);
+        }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - `deep_in`: How deep inside the puffs a place lies, in units of the world, below 0 outside of them. `a` is what lies in the volume there.
+// - `cloud_at`: How thick the cloud is, 0 to 1. Outside it answers how far the next cloud is at least, below 0.
+// - No lump stands out farther than the puff it is on reaches (`most`), or that puff would end in a straight cut, with the steps of the volume to be seen in it.
+// - `close_at`: The same for a place close by, with less looking.
+/// How thick a cloud is at any place.
+fn thick() -> shade.Piece {
+    shade.piece("thick", [body.frame(), body.weather(), heaping()], shade.Glsl"""
+        uniform sampler2D t3_bulk;
+        uniform sampler2D t4_goes;
+        float deep_in(vec3 p, out vec4 a) {
+          a = volume(t3_bulk, p, 1.0);
+          float s = sqrt(a.x);
+          return a.x < 0.0005 ? -1.0 : a.z / a.x * (0.485 - sqrt(max(1.0 - s, 0.0)) + 0.5 * max(s - 1.0, 0.0));
+        }
+        float cloud_at(vec3 p, out vec4 a, out Heap h, float fine) {
+          float deep = deep_in(p, a);
+          if (deep <= -1.0) return -0.018;
+          float wide = a.z / a.x, most;
+          h.large = min(wide * 4.3, 1.25);
+          h.small = min(wide * 7.0, 1.25);
+          most = 0.45 * min(wide, 0.29);
+          if (deep < -most) return deep + 0.9 * most;
+          h.go = volume(t4_goes, p, 1.0).xyz / a.x;
+          h.build = a.y / a.x;
+          vec3 q = (p - h.go) / $LUMPS_LONG;
+          vec4 broad = lump_at(q.zxy * 0.47 - vec3(time.y * 0.003, 0.0, time.y * 0.012), max(fine - 1.0, 0.0));
+          h.broad = (broad.r - 0.69) * 0.125;
+          return solid_(deep, lump_at(rising(q + (broad.agb - 0.5) * 0.10), fine), h);
+        }
+        float close_at(vec3 p, Heap h, float fine) {
+          vec4 a;
+          float deep = deep_in(p, a);
+          return deep <= -1.0 ? 0.0 : solid_(deep, lump_at(rising((p - h.go) / $LUMPS_LONG), fine), h);
+        }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - One look from every step of the light's volume toward the sun, up into the sky and down to the ground, through the puffs without their lumps. What it finds is
+//   smooth, so no light in a cloud ever flickers.
+/// How much cloud lies between a place and the sun, the sky and the ground.
+fn lighting() -> shade.Piece {
+    shade.piece("lighting", [body.frame(), body.weather()], shade.Glsl"""
+        uniform sampler2D t3_bulk;
+        uniform sampler2D t4_tint;
+        out vec4 color;
+        float through(vec3 p, vec3 way, float long_) {
+          float sum = 0.0, from = 0.0;
+          for (int i = 1; i <= 12; ++i) {
+            float to = long_ * pow(float(i) / 12.0, 1.6), at = 0.5 * (from + to);
+            sum += smoothstep(0.32, 0.82, volume(t3_bulk, p + way * at, 1.0).x) * (to - from);
+            from = to;
+          }
+          return sum;
+        }
+        void main() {
+          vec3 many = vol_many.xyz * 0.5;
+          vec2 at = floor(gl_FragCoord.xy), slice = floor(at / many.xy);
+          float z = slice.y * vol_many.w + slice.x;
+          color = vec4(0.0);
+          if (z >= many.z) return;
+          vec3 p = vol_low.xyz + (vec3(at - slice * many.xy, z) + 0.5) * vol_low.w * 2.0;
+          color = vec4(through(p, lamp(), 0.75), through(p, vec3(0.0, 1.0, 0.0), 0.40), through(p, vec3(0.0, -1.0, 0.0), 0.40), volume(t4_tint, p, 1.0).x / max(volume(t3_bulk, p, 1.0).x, 1e-3));
+        }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - `depth_of`: How far away a point of the picture is, along the way the eye looks.
+// - A point of this picture stands for four of the real one. The cloud before the nearest of them and the cloud before the farthest are both kept, so a stem that crosses
+//   a cloud has a clean edge.
+// - Four neighbors step through a cloud a quarter of a step apart, and `joining` weighs them so that each of the four counts the same. So the steps are never seen.
+/// The way through a cloud to the eye.
+fn marching() -> shade.Piece {
+    shade.piece("marching", [thick(), shining()], shade.Glsl"""
+        uniform sampler2D t2_deep;
+        uniform sampler2D t6_light;
+        layout(location = 0) out vec4 near_;
+        layout(location = 1) out vec4 far_;
+        layout(location = 2) out vec4 deeps;
+        const float STEP = 0.0070, SOLID = 125.0;
+        float depth_of(ivec2 at) { return 6.0 / (60.05 - (texelFetch(t2_deep, clamp(at, ivec2(0), ivec2(screen_.xy) - 1), 0).r * 2.0 - 1.0) * 59.95); }
+
+        vec3 lit(vec3 p, vec4 a, Heap h, float fine) {
+          vec3 l = lamp();
+          vec4 dark = vec4(volume(t6_light, p + l * 0.055, 2.0).x, volume(t6_light, p + vec3(0.0, 0.03, 0.0), 2.0).yzw);
+          float close_ = close_at(p + l * 0.010, h, fine) * 0.016 + close_at(p + l * 0.030, h, fine + 0.7) * 0.026 + close_at(p + l * 0.062, h, fine + 1.5) * 0.036;
+          float to = distance(p, strike.xyz);
+          float face = weather_.x > 0.0 ? exp(-3.2 * (close_at(p + sun.xyz * 0.018, h, fine) + close_at(p + sun.xyz * 0.050, h, fine + 1.0))) : 0.0;
+          return shone(h, (dark.x + close_) * 62.0, face, exp(-dark.y * 13.0), exp(-dark.z * 11.0), dark.w, 30.0 * exp(-to * vec3(11.5, 11.2, 10.9)) + 0.10 * exp(-to * 3.0));
+        }
+
+        void main() {
+          near_ = far_ = vec4(0.0);
+          ivec2 first = ivec2(gl_FragCoord.xy) * 2;
+          float d[4] = float[4](depth_of(first), depth_of(first + ivec2(1, 0)), depth_of(first + ivec2(0, 1)), depth_of(first + 1));
+          float da = min(min(d[0], d[1]), min(d[2], d[3])), db = max(max(d[0], d[1]), max(d[2], d[3]));
+          deeps = vec4(da, db, 0.0, 1.0);
+          vec3 ahead = vec3(eye_lens[0].w, eye_lens[1].w, eye_lens[2].w), right = normalize(cross(ahead, vec3(0.0, 1.0, 0.0))), up = cross(right, ahead);
+          vec2 middle = vec2(dot(vec3(eye_lens[0].x, eye_lens[1].x, eye_lens[2].x), ahead), dot(vec3(eye_lens[0].y, eye_lens[1].y, eye_lens[2].y), ahead));
+          vec2 at = (vec2(first) + 1.0) / screen_.xy * 2.0 - 1.0 - middle;
+          vec3 way = ahead + (right * at.x * screen_.x / screen_.y + up * at.y) * eye.w;
+          vec3 one = (vol_low.xyz - eye.xyz) / way, two = (vol_low.xyz + vol_many.xyz * vol_low.w - eye.xyz) / way, low = min(one, two), high = max(one, two);
+          float t = max(max(low.x, max(low.y, low.z)), 0.06), end = min(min(high.x, min(high.y, high.z)), db), long_ = length(way);
+          if (t >= end) return;
+          ivec2 odd = ivec2(gl_FragCoord.xy) & 1;
+          t += STEP * (float((odd.x ^ odd.y) * 2 + odd.y) + 0.5) * 0.25;
+          float fine = max(log2(t * eye.w * 2.0 / screen_.y / $LUMPS_LONG * float($LUMPS_WIDE)), 0.0);
+          // Where the points are coarse the silver rims are thinner than one and get lost, so a storm brings more light there.
+          float small_ = 1.0 + 0.6 * weather_.x * smoothstep(0.55, 1.15, fine);
+          vec4 sum = vec4(0.0);
+          bool cut = false;
+          for (int i = 0; i < 230 && t < end && sum.a < 0.985; ++i) {
+            if (!cut && t > da) { near_ = sum; cut = true; }
+            vec3 p = eye.xyz + way * t;
+            vec4 a;
+            Heap h;
+            float thick_ = cloud_at(p, a, h, fine);
+            if (thick_ < 0.0) { t += max(-thick_ / long_, STEP); continue; }
+            if (thick_ > 0.004) {
+              float part = 1.0 - exp(-thick_ * mix(0.22, 1.0, h.build) * SOLID * STEP * long_);
+              vec4 more = vec4(lit(p, a, h, fine) * small_, 1.0) * part * (1.0 - sum.a);
+              if (!cut && t + STEP > da) { near_ = sum + more * (da - t) / STEP; cut = true; }
+              sum += more;
+            }
+            t += STEP;
+          }
+          near_ = seen(cut ? near_ : sum);
+          far_ = seen(sum);
+        }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - Each point takes the cloud before what is there from the points round it that are as far away, and of their two clouds the one that ends nearer to it.
+/// Puts the clouds over the plant.
+fn joining() -> shade.Piece {
+    shade.piece("joining", [body.frame(), finds()], shade.Glsl"""
+        uniform sampler2D t3_near;
+        uniform sampler2D t4_far;
+        uniform sampler2D t6_deeps;
+        layout(location = 0) out vec4 look;
+        layout(location = 1) out vec4 about;
+        void main() {
+          ivec2 at = ivec2(gl_FragCoord.xy);
+          float d = 6.0 / (60.05 - (texelFetch(t2_deep, at, 0).r * 2.0 - 1.0) * 59.95), all = 0.0;
+          vec2 q = gl_FragCoord.xy * 0.5 - 0.5;
+          ivec2 c = ivec2(floor(q)), most = textureSize(t3_near, 0) - 1;
+          vec2 f = q - vec2(c);
+          vec4 cloud = vec4(0.0);
+          for (int i = 0; i < 16; ++i) {
+            ivec2 o = ivec2(i & 3, i >> 2) - 1, n = clamp(c + o, ivec2(0), most);
+            vec2 e = abs(vec2(o) - f), w = max(2.0 - e, 0.0), z = abs(texelFetch(t6_deeps, n, 0).xy - d);
+            float k = w.x * w.y / (0.004 + min(min(z.x, z.y), 1.0));
+            cloud += (z.x < z.y ? texelFetch(t3_near, n, 0) : texelFetch(t4_far, n, 0)) * k;
+            all += k;
+          }
+          cloud /= max(all, 1e-6);
+          look = texelFetch(t0_look, at, 0) * (1.0 - cloud.a) + cloud;
+          about = texelFetch(t1_about, at, 0) * (1.0 - cloud.a) + vec4(0.25, 0.0, 0.0, 0.0) * cloud.a;
+        }
+        """)
+}
+
+/// A drop is a line of light and hides nothing.
+fn dropping() -> shade.Piece {
+    shade.piece("dropping", [], shade.Glsl"""
+        in vec2 v_uv;
+        flat in float v_light;
+        out vec4 color;
+        void main() { color = vec4(0.52, 0.64, 0.80, 0.0) * v_light * smoothstep(0.0, 0.25, v_uv.y) * smoothstep(1.0, 0.5, v_uv.y) * 0.75; }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - `veiled`: How much of the sun gets through the clouds to a stem, a root or the soil. A place under the volume is looked up where its light comes in.
+// - `weathered`: The real parts of the plant under a storm: cooler and darker, and lit for a moment by lightning. The heart of a flower gleams instead, so that it is found in the dark.
+/// What clouds do to everything round them.
+fn weathering() -> shade.Piece {
+    shade.piece("weathering", [body.frame(), body.weather()], shade.Glsl"""
+        uniform sampler2D t9_light;
+        float veiled(vec3 at) {
+          at += lamp() * max(vol_low.y + 0.02 - at.y, 0.0) / lamp().y;
+          return 0.14 + 0.86 * exp(-13.0 * volume(t9_light, at, 2.0).x);
+        }
+        vec3 weathered(vec3 c, vec3 at, bool heart) {
+          vec3 to = at - strike.xyz, dark = heart ? min(c * vec3(0.92, 0.98, 1.12) + vec3(0.020, 0.026, 0.042), vec3(1.0)) : c * vec3(0.44, 0.49, 0.58);
+          dark += c * vec3(1.15, 1.10, 1.55) * strike.w * exp(-dot(to, to) * 5.0);
+          return mix(c, dark, weather_.x);
+        }
+        """)
+}

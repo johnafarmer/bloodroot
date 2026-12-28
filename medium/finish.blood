@@ -23,7 +23,7 @@ fn finish() -> shade.Piece {
           vec2 point = gl_FragCoord.xy, uv = point / screen_.xy;
           vec4 round_ = textureLod(t1_about, uv, 4.5), glow = textureLod(t0_look, uv, 4.0);
           color = vec4(0.0);
-          if (glow.a <= 0.0 && round_.y <= 0.0/*~over*/) return;
+          if (glow.a <= 0.0 && round_.y <= 0.0/*~over*//*~rain*/) return;
           float unit = max(screen_.y / 720.0, 0.6);
           vec4 c = texelFetch(t0_look, ivec2(point), 0), about = texelFetch(t1_about, ivec2(point), 0);
           float full = c.a;

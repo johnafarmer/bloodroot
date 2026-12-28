@@ -14,6 +14,7 @@ pub fn size(it: u64, width: u32, height: u32) needs { stage.Card } {
         a.width = std.num.max(width, 1)
         a.height = std.num.max(height, 1)
         medium.size(a.width, a.height)
+        if a.overcast { medium.cloud_size(a.width, a.height) }
     })
 }
 
@@ -23,9 +24,10 @@ pub fn room(it: u64, x: f32, y: f32, wide: f32, high: f32) {
     std.hot.with_box_mut<App, ()>(it, { a => a.room = Room { x, y, wide: std.num.max(wide, 0.05), high: std.num.max(high, 0.05) } })
 }
 
-/// `grown` is the moment of its life, 0 to 1, and `clock` the seconds that wind and changes of medium run by. Answers 1 while something moves on its own.
+/// `grown` is the moment of its life, 0 to 1, and `clock` the seconds that wind and changes of medium run by. Answers for how many seconds the picture will do, a thousand
+/// million of them where nothing moves on its own.
 @export("bloodroot_draw")
-pub fn draw(it: u64, grown: f32, clock: f32) -> u32 needs { stage.Card } { std.hot.with_box_mut<App, u32>(it, { a => if a.draw(grown, clock) { 1 } else { 0 } }) }
+pub fn draw(it: u64, grown: f32, clock: f32) -> f32 needs { stage.Card } { std.hot.with_box_mut<App, f32>(it, { a => a.draw(grown, clock) }) }
 
 /// Starts a change of medium at the place of the plant nearest to a point of the picture.
 @export("bloodroot_change")
@@ -44,6 +46,10 @@ pub fn medium_now(it: u64, to: u32) {
     })
 }
 
+/// Answers 1 once a change to this medium could begin at once. Until then each question gets a little more of it made, while the plant is drawn as ever.
+@export("bloodroot_ready")
+pub fn ready(it: u64, to: u32) -> u32 needs { stage.Card } { std.hot.with_box_mut<App, u32>(it, { a => if a.ready(to) { 1 } else { 0 } }) }
+
 /// How many changes of medium are under way.
 @export("bloodroot_changes")
 pub fn changes(it: u64) -> u32 { std.hot.with_box_mut<App, u32>(it, { a => a.changes.len().to_u32() }) }
@@ -59,7 +65,11 @@ pub fn beside(it: u64, x: f32, y: f32, grown: f32) -> f32 { std.hot.with_box_mut
 @export("bloodroot_wind")
 pub fn wind(it: u64, strength: f32) { std.hot.with_box_mut<App, ()>(it, { a => a.wind.goal = strength }) }
 
-/// How much of it is night, 0 to 1. A meadow is dimmed by it. No other plant changes.
+/// Everything that swings stands still at once, and there is no wind until somebody asks for it again.
+@export("bloodroot_still")
+pub fn still(it: u64) { std.hot.with_box_mut<App, ()>(it, { a => a.still() }) }
+
+/// How much of it is night, 0 to 1. A meadow is dimmed by it, and clouds gather to a storm. Nothing else changes.
 @export("bloodroot_night")
 pub fn night(it: u64, much: f32) { std.hot.with_box_mut<App, ()>(it, { a => a.night = much }) }
 
@@ -158,10 +168,14 @@ pub fn sky_change(it: u64, to: u32, x: f32, y: f32) { std.hot.with_box_mut<Sky, 
 @export("bloodroot_sky_medium")
 pub fn sky_medium(it: u64, to: u32) { std.hot.with_box_mut<Sky, ()>(it, { s => s.now(to.to_f32()) }) }
 
+/// As `bloodroot_ready` is for the plant.
+@export("bloodroot_sky_ready")
+pub fn sky_ready(it: u64, to: u32) -> u32 needs { stage.Card } { std.hot.with_box_mut<Sky, u32>(it, { s => if s.ready(to) { 1 } else { 0 } }) }
+
 /// Says one of the numbers that `scene` answers, for the next picture. Where rot is known, 17 is the moment of the death.
 @export("bloodroot_sky_scene")
 pub fn sky_scene(it: u64, what: u32, number: f32) { std.hot.with_box_mut<Sky, ()>(it, { s => s.scene[if rot.ON && what == 17 { DYING } else { std.num.min(what, 16).to_u64() }] = number }) }
 
-/// `night` is how much of it is night, 0 to 1.
+/// `night` is how much of it is night, 0 to 1. Answers for how many seconds the picture will do, if by then the page has nothing new to say but the clock.
 @export("bloodroot_sky_draw")
-pub fn sky_draw(it: u64, width: f32, height: f32, clock: f32, night: f32) needs { stage.Card } { std.hot.with_box_mut<Sky, ()>(it, { s => s.draw(width, height, clock, night) }) }
+pub fn sky_draw(it: u64, width: f32, height: f32, clock: f32, night: f32) -> f32 needs { stage.Card } { std.hot.with_box_mut<Sky, f32>(it, { s => s.draw(width, height, clock, night) }) }

@@ -1,0 +1,35 @@
+// Paint for the blades and the soil of a field that is all in one medium. The paint for everything is long, and a chip pays for all of it at every point, whatever stands there.
+// Blades and soil cover nearly all of the picture, so they get a program that knows only them and only this medium. It is asked for with the first picture that could use it.
+// Until the card has made it, and wherever a change runs through the field, the paint for everything does the same.
+namespace medium
+
+const PAINT_COAT: u32 = 130
+
+/// The program for this medium, or 0 while the card is not done with it. `asked` says for which it has been asked. Pixel art has none: it is drawn too seldom to need one,
+/// and the last bit of a number can choose another color there.
+pub fn coat(mut book: shade.Book, mut asked: [bool; 4], medium: u32) -> u32 needs { stage.Card } {
+    if medium == PIXEL { return 0 }
+    let id = PAINT_COAT + medium
+    // One program and not one for each: many cards stand still when a program is drawn with for the first time.
+    if !asked[medium.to_u64()] {
+        asked[medium.to_u64()] = true
+        let blades = if !rot.ON && medium == body.CLOUD { book.join(body.drifted_field()) } else { book.join(body.shapes()[body.FIELD.to_u64()]) }
+        stage.Card.program(id, "paint coat", blades, book.join(coated(medium)))
+    }
+    if stage.Card.ready(id) == 1 { id } else { 0 }
+}
+
+/// The paint of a field with everything left out that this medium does not ask for. What is never called is not made either.
+fn coated(medium: u32) -> shade.Piece {
+    // Under clouds the grass is living tissue in their shade.
+    let p = if !rot.ON && medium == body.CLOUD { drifted_surface(body.COAT) } else { surface(body.COAT) }
+    let name = if medium == STORYBOOK { "storybook" } else { "living" }
+    p.text = swapped(p.text, "seam_at(s_passed, max(p.rib, p.vein), rough);", shade.Glsl"Seam(${medium.to_i32()}, ${medium.to_i32()}, 0.0, ${medium.to_i32()}, 0.0);")
+    p.text = swapped(p.text, "painted(s.now, p, s);", "${name}(p, 0.0);")
+    if !rot.ON { return p }
+    // Nothing of a meadow is ever drawn ahead, so nothing has to be left out for that.
+    p.text = swapped(p.text, "if (wind.w > 0.0 && (wind.w > 1.5) != (left_ < 1.0)) discard;", "")
+    p.text = swapped(p.text, "(s.now == STORYBOOK ? storybook_bare(p) : s.now == PIXEL ? pixel_bare(p) : living_bare(p))", "${name}_bare(p)")
+    p.text = swapped(p.text, "s.now == STORYBOOK ? storybook_left(p) : s.now == PIXEL ? (pixel_clear(p) ? 0.0 : 1.0) : living_left(p)", "${name}_left(p)")
+    p
+}

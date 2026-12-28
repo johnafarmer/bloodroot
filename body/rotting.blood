@@ -59,7 +59,7 @@ struct After {
     /// How high above its flowers a field has to be looked at, and how much larger they get, because some of them rise.
     rises: f32
     swells: f32
-    /// Whether anything gets clear: what is dead, or the skin of a bell.
+    /// Whether anything gets clear: what is dead, or the skin of a bell. In a field a bell hides what stands behind it, so there is nothing to draw ahead for it.
     clear: bool
     /// Whether what is dead gets clear and holds light.
     glows: bool
@@ -146,7 +146,7 @@ pub fn Body.dies(mut b: Body, p: growth.Plant, r: rot.Rot) needs { stage.Card } 
     }
     if organs_.len() > 0 { stage.Card.words(ORGANS, stage.VERTICES, organs_) }
     let (faces, organs) = lay_plant(r.after, AFTER)
-    b.after = After { faces, organs, clear: r.clear > 0.0 || r.current > 0.0, glows: r.clear > 0.0, laced: r.falls.any { f => f.decay.eaten > 0.0 }, rises: if r.blight.wet > 0.0 { 1.5 } else { 0.0 }, swells: if r.blight.wet > 0.0 { 9.0 } else { 1.0 } }
+    b.after = After { faces, organs, clear: r.clear > 0.0 || r.current > 0.0 && b.subject != growth.FIELD, glows: r.clear > 0.0, laced: r.falls.any { f => f.decay.eaten > 0.0 }, rises: if r.blight.wet > 0.0 { 1.5 } else { 0.0 }, swells: if r.blight.wet > 0.0 { 9.0 } else { 1.0 } }
 }
 
 /// Puts the plant on the card as it is at one moment of its death.

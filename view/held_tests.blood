@@ -13,3 +13,13 @@ test "living, storybook and seams grow between held drawings" {
     assert held_moment(moment, 1.0, false) == moment
     assert held_moment(moment, medium.PIXEL.to_f32(), true) == moment
 }
+
+test "a picture lasts until the next drawing" {
+    for i in 0..400 {
+        let clock = 3.0 + i.to_f32() / 97.0
+        for (in_medium, many) in [(1.0f32, 12.0f32), (2.0, 8.0)] {
+            let next = clock + breezes(in_medium, clock)
+            assert std.f32.floor(next * many) == std.f32.floor(clock * many) + 1.0
+        }
+    }
+}

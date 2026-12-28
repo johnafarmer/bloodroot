@@ -1,0 +1,319 @@
+// The air behind a plant with clouds: a high pasture under a wide sky. The grass ends at a brow, and behind it ridge after ridge goes down into the haze. By day light falls
+// through broken cloud and shadows wander over the land. By night a storm front stands over the same land, with one cold gap where the moon comes through.
+namespace view
+
+const OPEN_FAR: u32 = 202
+const OPEN_LAND: u32 = 203
+const OPEN_GRASS: u32 = 204
+
+/// Whether cloud is anywhere in this air. The programs that know it are made when that is first so.
+fn Sky.airy(mut s: Sky) -> bool needs { stage.Card } {
+    if rot.ON || !s.shows(body.CLOUD.to_f32()) { return false }
+    while s.ordered < 3 { s.order() }
+    true
+}
+
+/// Chance for the sky, as a picture.
+const COINS: u32 = 210
+const COINS_WIDE: u32 = 128
+
+fn coins() needs { stage.Card } {
+    let c = growth.Chance.of(77)
+    let all: Vec<u32> = []
+    for _ in 0..COINS_WIDE * COINS_WIDE { all.push(c.part().to_bits()) }
+    stage.Card.picture(COINS, stage.R32F, stage.REPEAT, COINS_WIDE, COINS_WIDE, 0, 1)
+    stage.Card.texels(COINS, 0, 0, COINS_WIDE, COINS_WIDE, all)
+}
+
+/// Hands the next program of this air to the card.
+fn Sky.order(mut s: Sky) needs { stage.Card } {
+    let book = shade.Book.new()
+    if s.ordered == 0 { coins() }
+    if s.ordered == 0 { stage.Card.program(OPEN_FAR, "open far", book.join(everywhere()), book.join(open_far())) }
+    if s.ordered == 1 { stage.Card.program(OPEN_LAND, "open land", book.join(everywhere()), book.join(open_land())) }
+    if s.ordered == 2 { stage.Card.program(OPEN_GRASS, "open grass", book.join(open_grass()), book.join(open_undergrown())) }
+    s.ordered += 1
+}
+
+/// Whether the air of this medium could come without a wait. As `App.ready` it makes a little each time it is asked, and the first draw with each program is covered at once
+/// by the air that is there.
+fn Sky.ready(mut s: Sky, to: u32) -> bool needs { stage.Card } {
+    if rot.ON || to != body.CLOUD { return true }
+    if s.ordered < 3 {
+        s.order()
+        return false
+    }
+    if s.tried >= 3 || s.drawn[0] <= 0.0 || s.shows(to.to_f32()) { return true }
+    if stage.Card.making() > 0 || stage.Card.behind() > 1 { return false }
+    s.tried += 1
+    s.trying = s.tried
+    let d = s.drawn
+    s.draw(d[0], d[1], d[2], d[3])
+    s.trying = 0
+    false
+}
+
+/// Every medium but cloud, for the program that paints the other airs: where cloud is, it paints what cloud borders on, below it or else above.
+fn Sky.others(s: Sky) -> [f32; 4] {
+    let all: [f32; 4] = [s.medium, s.medium, s.medium, s.medium]
+    let many = s.dawns.len()
+    for i in 0..many { all[i + 1] = s.dawns[i].to }
+    let cloud = body.CLOUD.to_f32()
+    for i in 0..many { if all[i + 1] == cloud { all[i + 1] = all[i] } }
+    let i = many
+    while i > 0 {
+        if all[i - 1] == cloud { all[i - 1] = all[i] }
+        i -= 1
+    }
+    all
+}
+
+/// Time is cut into pieces this long, in seconds. In each there is far lightning once or not at all, so with what the clouds of a plant do there are never more than three flashes in a second.
+const FAR_LULL: f32 = 11.0
+
+/// Lightning far behind the horizon: how strong, and how far to the right of where the picture begins. It is worked out from the clock alone, comes seldom, swells softly, and never without wind.
+fn far_strike(clock: f32, wind: f32, night: f32) -> [f32; 2] {
+    if night <= 0.0 || wind <= 0.0 { return [0.0, 0.0] }
+    let slot = (std.num.max(clock, 0.0) / FAR_LULL).to_u32()
+    let c = growth.Chance.of(slot * 5 + 11)
+    let since = clock - slot.to_f32() * FAR_LULL - c.between(1.0, 7.0)
+    let where_ = c.between(-2.2, 2.2)
+    if c.part() > 0.6 || since <= 0.0 { return [0.0, where_] }
+    [std.f32.smoothstep(0.0, 0.35, since) * std.f32.exp(-since * 2.2) * night * std.f32.smoothstep(0.0, 0.05, wind), where_]
+}
+
+// Notes on its text, which travels to the card without them:
+// - `coin`: Chance from a small picture. A sky is smooth and wide, and where each point works out chance for itself, one sees a seam wherever two neighbors have rounded it
+//   differently. It also makes the programs short, so the card has them sooner.
+// - `mild`, `billow`: As `soft` and `cloudy` in view/world.blood are, but of such chance.
+/// Chance for a sky.
+fn mild() -> shade.Piece {
+    shade.piece("mild", [], shade.Glsl"""
+        uniform sampler2D t0_coins;
+        float coin(ivec2 c) { return texelFetch(t0_coins, c & int(${COINS_WIDE - 1}), 0).r; }
+        float mild(vec2 p) {
+          ivec2 i = ivec2(floor(p));
+          vec2 f = p - vec2(i);
+          f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+          return mix(mix(coin(i), coin(i + ivec2(1, 0)), f.x), mix(coin(i + ivec2(0, 1)), coin(i + 1), f.x), f.y);
+        }
+        float billow(vec2 p) {
+          float s = 0.0, a = 0.5;
+          for (int i = 0; i < 4; ++i) { s += a * mild(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 3.1; a *= 0.5; }
+          return s / 0.9375;
+        }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - `sails`: How much sun gets through the clouds to a place on the land. The shadows are wide and wander with the clock.
+// - `open_light`: The light on the pasture. It is always bright round the plant, which stands in a gap, as in the clearing. The moon is cold, so grass goes gray and never glows.
+/// The light on the pasture, for its ground and for the grass on it.
+fn open_light() -> shade.Piece {
+    shade.piece("open_light", [lights(), mild()], shade.Glsl"""
+        float sails(vec2 w) { return smoothstep(0.40, 0.62, billow(w * 0.17 + vec2(push[0].z * 0.016, push[0].z * 0.006) + 11.0)); }
+        vec3 open_light(vec2 w, float shade_) {
+          float hole = pool_of(length(w) * 0.72), sun = max(sails(w), 0.92 * hole);
+          vec3 day = vec3(1.95, 1.66, 1.18) * (1.0 - shade_) * mix(0.10, 1.0, sun) + vec3(0.17, 0.29, 0.44);
+          vec3 moon = vec3(0.150, 0.142, 0.400) * (1.0 - shade_) * max(hole, 0.55 * sails(w)) + vec3(0.056, 0.056, 0.150);
+          return mix(day, moon, push[3].z);
+        }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - `mine`: How much of a point this air covers, and in `bank` how much mist lies there. A bank of it runs along the front where this air comes in.
+// - `pasture`: Whether the line of sight meets the pasture before its brow, where, and as `floor_at` has it.
+// - `beams`: Light that falls out of a hole in the clouds, over all that is far.
+/// What the two parts of this air have in common.
+fn veils() -> shade.Piece {
+    shade.piece("veils", [open_light(), fronts()], shade.Glsl"""
+        out vec4 color;
+        float mine(vec2 p, out float bank) {
+          float left = 1.0, all = 0.0, d;
+          bank = 0.0;
+          for (int i = 2; i >= 0; --i) {
+            float part = covers(i, gl_FragCoord.xy, p, d);
+            if (part <= 0.0) continue;
+            if (int(push[5][i]) == int(${body.CLOUD})) { all += part * left; bank = max(bank, 0.75 * exp(-abs(d - 0.10) * 6.0)); }
+            left *= 1.0 - part;
+          }
+          return int(push[4].w) == int(${body.CLOUD}) ? all + left : all;
+        }
+        vec3 mist_() { return mix(vec3(0.66, 0.79, 0.86), vec3(0.088, 0.112, 0.136), push[3].z); }
+        float pasture(out vec4 f, out vec2 w) {
+          f = vec4(0.0); w = vec2(0.0);
+          if (way_.y >= 0.0) return 0.0;
+          f = floor_at();
+          w = world(f.xy);
+          float brow = 11.0 + 5.0 * (mild(normalize(w) * 1.6 + 4.0) - 0.5);
+          return clamp((brow - length(w)) / max(f.w * 1.5, 0.02), 0.0, 1.0);
+        }
+        vec3 beams(vec2 o) {
+          vec2 from = vec2(round_(o.x), o.y) - vec2(-1.05, 1.35);
+          float turn = atan(from.x, -from.y), away = length(from), t = push[0].z;
+          float beam = smoothstep(0.34, 0.86, mild(vec2(turn * 5.0 + 6.0 + t * 0.010, 0.4 + t * 0.012))) * smoothstep(0.30, 0.95, away) * smoothstep(2.6, 1.0, away) * smoothstep(1.15, 0.5, abs(turn - 0.25));
+          return mix(vec3(0.135, 0.125, 0.088), vec3(0.040, 0.050, 0.060), push[3].z) * beam;
+        }
+        void given(vec3 c, float part, float bank) {
+          c = mix(c, mix(vec3(0.80, 0.88, 0.93), vec3(0.15, 0.19, 0.23), push[3].z), bank) + (dice(gl_FragCoord.xy) - 0.5) / 160.0;
+          color = vec4(c, 1.0) * part;
+        }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - `heaps`: Chance folded over, which gives round heads with creases between them, as clouds have.
+// - `ridge`: The crest of one range along the horizon: long backs, peaks on them, and the rough line of woods.
+// - `above`: The underside of the clouds in perspective, so that it runs away over the head of whoever looks.
+fn heights() -> shade.Piece {
+    shade.piece("heights", [open_light()], shade.Glsl"""
+        float heaps(vec2 p) {
+          float s = 0.0, a = 0.5;
+          for (int i = 0; i < 4; ++i) { float f = 2.0 * mild(p) - 1.0; s += a * sqrt(f * f + 0.004); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 5.3; a *= 0.58; }
+          return s * 1.25;
+        }
+        float ridge(float x, float k) {
+          float a = billow(vec2(x * 1.15 + k * 17.0, k * 3.7 + 0.4)), b = abs(2.0 * mild(vec2(x * 1.9 + k * 7.0, k + 0.5)) - 1.0), c = abs(2.0 * mild(vec2(x * 5.3 + k * 5.0, k + 0.5)) - 1.0);
+          return a - 0.62 + 0.34 * (1.0 - b) + 0.13 * (1.0 - c) + 0.05 * mild(vec2(x * 23.0, k + 0.5));
+        }
+        vec2 above() { return way_.xz / (max(way_.y, 0.0) + 0.11) * 0.42; }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - By day it is a deep blue, deepest overhead, so that a white plant stands out against it. Towers of cloud stand to both sides of each opening, hazy and never as white as the plant.
+// - By night the front hangs low and heavy in rolls. Below its edge is a strip of cold light, against which the ridges stand, and rain hangs from it far away.
+// - The moon stands behind the clouds, just where the clearing has it.
+// - What is far is painted from the back to the front: five ranges, each half lost in the mist that lies between it and the next.
+// - A meadow thins out at its far end, so there the mist lies thick on the foot of the ranges, or their edges would run through the grass.
+/// The sky and the ranges under it.
+fn open_far() -> shade.Piece {
+    shade.piece("open_far", [heights(), veils()], shade.Glsl"""
+        vec3 day_sky(vec2 o, float t) {
+          vec3 c = mix(vec3(0.62, 0.77, 0.86), vec3(0.235, 0.475, 0.720), smoothstep(-0.02, 0.42, o.y));
+          c = mix(c, vec3(0.055, 0.190, 0.440), smoothstep(0.25, 1.55, o.y));
+          vec2 to = vec2(round_(o.x), o.y) - vec2(-1.05, 1.02);
+          float glow = exp(-dot(to, to) * 1.3), side_ = opening(o.x - 0.12);
+          vec2 q = vec2(o.x + t * 0.0035, o.y) * vec2(1.5, 1.9);
+          float top = 0.16 + 0.62 * smoothstep(0.55, 1.75, side_) - 0.30 * billow(vec2(o.x * 0.7 + t * 0.002, 2.0));
+          float h = heaps(q), lit = heaps(q + vec2(-0.13, 0.16)), body_ = (top - o.y) * 1.7 + 0.95 * (h - 0.32), foot = smoothstep(0.03, 0.12, o.y + 0.03 * h);
+          float thick = smoothstep(0.02, 0.16, body_) * foot, sun = clamp(0.52 + (h - lit) * 1.7 - body_ * 0.28, 0.0, 1.0);
+          vec3 heap = mix(vec3(0.33, 0.47, 0.64), vec3(0.74, 0.82, 0.88), sun);
+          c = mix(c, mix(heap, vec3(0.64, 0.77, 0.85), exp(-max(o.y, 0.0) * 5.0) * 0.75), thick * 0.88);
+          vec2 up = above() + vec2(t * 0.006, t * 0.002);
+          float veil = billow(up * vec2(1.0, 1.6) + 2.0), high = smoothstep(0.50, 0.74, veil + 0.10 * smoothstep(0.9, 2.0, side_)) * smoothstep(0.30, 0.80, o.y);
+          c = mix(c, mix(vec3(0.33, 0.47, 0.64), vec3(0.76, 0.83, 0.88), clamp(glow + 0.35 * (veil - 0.5), 0.0, 1.0)), high * 0.72);
+          return c + vec3(0.30, 0.27, 0.19) * glow;
+        }
+        vec3 night_sky(vec2 o, float t) {
+          vec2 to = vec2(round_(o.x), o.y) - vec2(-0.86, 0.60), from = to * vec2(0.80, 1.30);
+          float near_ = dot(from, from), glow = exp(-near_ * 2.6), wide = abs(to.x);
+          vec2 q = vec2(o.x * 0.95 + t * 0.0045, 1.55 * log(max(o.y, 0.0) + 0.22));
+          q += 0.42 * (vec2(billow(q * 0.9 + 3.0), billow(q * 0.9 + 23.0)) - 0.5);
+          float h = heaps(q), lit = heaps(q - 0.17 * (to / (length(to) + 0.7) * smoothstep(7.0, 3.0, wide) + vec2(0.0, 0.8) * smoothstep(2.0, 6.0, wide)) * vec2(1.0, 1.4)), broad = billow(q * vec2(0.8, 1.1) + 7.0);
+          float relief = clamp(0.40 + (h - lit) * 1.9 + 0.8 * (broad - 0.5), 0.0, 1.0);
+          vec3 c = mix(vec3(0.017, 0.023, 0.034), vec3(0.150, 0.184, 0.228), relief * relief) * mix(1.15, 0.62, smoothstep(0.35, 1.5, o.y)) * mix(1.0, 0.92, smoothstep(0.5, 3.0, wide));
+          c += vec3(0.140, 0.172, 0.212) * glow * (0.18 + 1.05 * relief);
+          float open_ = smoothstep(0.60, 0.42, 0.45 * h + 0.55 * broad + 1.5 * near_ - 0.05);
+          c = mix(c, vec3(0.24, 0.30, 0.36) + vec3(0.46, 0.47, 0.44) * exp(-near_ * 14.0), open_ * 0.92) + vec3(0.075, 0.085, 0.092) * exp(-near_ * 7.0);
+          float edge = 0.165 + 0.16 * (billow(vec2(o.x * 0.7 + t * 0.003, 6.0)) - 0.5) + 0.075 * heaps(vec2(o.x * 1.9 + t * 0.004, 3.0)), under = smoothstep(edge + 0.030, edge - 0.045, o.y);
+          float rain = smoothstep(0.46, 0.74, billow(vec2(o.x * 0.8 + o.y * 0.30 + t * 0.004, 12.0))) * (0.80 + 0.20 * mild(vec2((o.x + o.y * 0.30) * 22.0, 4.0)));
+          vec3 cold = mix(vec3(0.245, 0.300, 0.325), vec3(0.130, 0.165, 0.195), smoothstep(0.2, 3.0, wide));
+          c = mix(c, cold, under);
+          c = mix(c, vec3(0.052, 0.067, 0.086), rain * 0.80 * smoothstep(edge + 0.22, edge - 0.02, o.y));
+          float far_ = (o.x - push[8].y) * 0.75;
+          return c + vec3(0.30, 0.34, 0.50) * push[8].w * exp(-far_ * far_) * exp(-max(o.y, 0.0) * 3.4) * (0.35 + 0.9 * relief);
+        }
+        vec3 far_away(vec2 o) {
+          float n = push[3].z, t = push[0].z, point = 2.0 / push[0].y * push[1].w / 0.32;
+          vec3 c = vec3(0.0), mist = mist_();
+          if (n < 1.0) c = day_sky(o, t);
+          if (n > 0.0) c = mix(c, night_sky(o, t), n);
+          c = mix(c, mist, exp(-max(o.y, 0.0) * mix(13.0, 30.0, n)) * mix(0.8, 0.5, n));
+          for (int i = 0; i < 5 && o.y < 0.4; ++i) {
+            float k = float(4 - i), near_ = float(i) / 4.0;
+            vec2 at = wall(mix(130.0, 24.0, sqrt(near_)));
+            float high = mix(0.115, -0.085, near_) + mix(0.20, 0.13, near_) * ridge(at.x, k), down = high - at.y;
+            if (down < -0.01) continue;
+            vec3 far_ = mix(mix(vec3(0.43, 0.60, 0.75), vec3(0.115, 0.235, 0.215), near_), mix(vec3(0.060, 0.079, 0.100), vec3(0.018, 0.027, 0.034), near_), n);
+            float sun = smoothstep(0.42, 0.62, billow(vec2(at.x * 1.3 + t * 0.006 + k * 5.0, at.y * 5.0 + k)));
+            far_ *= 1.0 + (mix(0.55, 0.30, n) * sun - 0.10) * mix(0.4, 1.0, near_);
+            float lost = smoothstep(0.0, mix(0.10, 0.16, near_), down + 0.05 * (billow(vec2(at.x * 2.4 + t * 0.005, k * 9.0)) - 0.5));
+            c = mix(c, mix(far_, mist * mix(1.0, mix(0.80, 1.05, n), near_), lost * 0.86), smoothstep(0.0, point * 1.6, down));
+          }
+          if (push[3].w > 0.5) c = mix(c, mist, 0.88 * smoothstep(0.17, 0.02, o.y));
+          return c;
+        }
+        void main() {
+          vec2 p = (gl_FragCoord.xy * 2.0 - push[0].xy) / push[0].y;
+          float bank, part = mine(p, bank), land;
+          if (part <= 0.0) discard;
+          stand(p);
+          vec4 f;
+          vec2 w;
+          land = pasture(f, w);
+          if (land >= 1.0) { color = vec4(vec3(0.0), part >= 1.0 ? 1.0 : 0.0); return; }
+          vec2 o = heading();
+          // The land comes over this with the share `part * land`, and together they cover just `part`.
+          given(far_away(o) + beams(o), part * (1.0 - land) / max(1.0 - part * land, 1e-5), bank);
+        }
+        """)
+}
+
+// Notes on its text, which travels to the card without them:
+// - The ground is that of the clearing, soil round the plant that breaks up into moss and grass, in the light of the pasture.
+/// The pasture, up to its brow.
+fn open_land() -> shade.Piece {
+    shade.piece("open_land", [veils()], shade.Glsl"""
+        void main() {
+          vec2 p = (gl_FragCoord.xy * 2.0 - push[0].xy) / push[0].y;
+          float bank, part = mine(p, bank), n = push[3].z;
+          stand(p);
+          vec4 f;
+          vec2 w;
+          float land = pasture(f, w);
+          if (part * land <= 0.0) discard;
+          float r = length(w), broad = cloudy(w * 0.55 + 3.0), patch_ = cloudy(w * 1.9 + 14.0), rough = grains(w, f.w), bare = earthy(w), shade_ = shadow(w);
+          vec3 grass = mix(vec3(0.036, 0.098, 0.036), vec3(0.096, 0.172, 0.058), smoothstep(0.30, 0.70, 0.6 * patch_ + 0.4 * broad + 0.8 * rough)) * mix(0.70, 1.0, smoothstep(1.6, 4.6, r));
+          vec3 soil = mix(vec3(0.066, 0.040, 0.022), vec3(0.165, 0.103, 0.057), clamp(0.55 + 1.5 * rough, 0.0, 1.0)) * (0.8 + 0.4 * patch_) * mix(vec3(1.0), vec3(0.95, 1.25, 0.62), n);
+          vec3 g = film(mix(grass * (1.0 + 1.1 * rough), soil, bare) * open_light(w, shade_) * 1.12);
+          given(mix(g, mist_() * mix(0.92, 0.60, n), 0.62 * smoothstep(3.5, 13.0, r)) + beams(heading()), part * land, bank);
+        }
+        """)
+}
+
+/// The grass on that ground, in the light the ground is in. It keeps in mind how it would look in the clearing.
+fn open_grass() -> shade.Piece {
+    let p = undergrowth()
+    p.needs.push(open_light())
+    let light = "light = falls(w, shadow(w));"
+    let last = "* light * t * t * 0.5), 1.0);"
+    assert p.text.contains(light) && p.text.contains(last)
+    p.text = p.text.replace("out vec2 v_at;", "out vec2 v_at; out vec3 v_living;")
+    p.text = p.text.replace(light, "light = open_light(w, shadow(w)), other = falls(w, shadow(w));")
+    p.text = p.text.replace(last, "${last} v_living = film(flesh * other * mix(0.62, 1.70, t) + vec3(0.10, 0.16, 0.02) * other * t * t * 0.5);")
+    p
+}
+
+/// Grass meets grass where this air borders on the clearing, so there it takes on the light of the other side and no edge runs through the lawn.
+fn open_undergrown() -> shade.Piece {
+    let p = undergrown()
+    let plain = "{ color = v_color; return; }"
+    assert p.text.contains(plain)
+    p.text = p.text.replace("in vec2 v_at;", "in vec2 v_at; in vec3 v_living;")
+    p.text = p.text.replace(plain, shade.Glsl"""
+        {
+          float left = 1.0, mine = 0.0, other = 0.0;
+          for (int i = 3; i >= 0; --i) {
+            int m = i > 0 ? int(push[5][i - 1]) : int(push[4].w);
+            float part = left * (i > 0 ? covers(i - 1, gl_FragCoord.xy, p, d) : 1.0);
+            if (m == medium) mine += part; else if (m == 0) other += part;
+            left -= part;
+          }
+          color = vec4(mix(v_living, v_color.rgb, other > 0.0 ? clamp(mine * 2.0 - 1.0, 0.0, 1.0) : 1.0), 1.0);
+          return;
+        }
+        """)
+    p
+}

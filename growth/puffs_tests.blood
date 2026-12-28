@@ -1,0 +1,46 @@
+namespace growth
+
+test "every cloud hangs from a stem and comes with a leaf or a petal" {
+    for seed in TEST_SEEDS {
+        let p = grow(VINE, seed)
+        let puffs = p.puffs()
+        assert puffs.len() > 60 && puffs.len() < 600
+        let blooms = 0u64
+        for q in puffs {
+            finite([q.sap, q.birth, q.span, q.off[0], q.off[1], q.off[2], q.size, q.seed])
+            assert q.axis.to_u64() < p.axes.len()
+            assert q.birth >= 0.0 && q.birth < 1.2 && q.span > 0.0
+            assert q.size > 0.02 && q.size < 0.4
+            assert length(q.off) < 0.6
+            if q.bloom > 0.0 { blooms += 1 }
+        }
+        assert blooms > 0
+    }
+}
+
+test "the oaks of a stump carry one crown, and go up bare below it" {
+    for seed in TEST_SEEDS {
+        let p = grow(STUMP, seed)
+        let puffs = p.puffs()
+        assert puffs.len() > 60 && puffs.len() < 700
+        let crown = 0u64
+        for q in puffs {
+            finite([q.sap, q.birth, q.span, q.off[0], q.off[1], q.off[2], q.size, q.seed])
+            assert q.birth >= 0.0 && q.birth < 1.2 && q.span > 0.0
+            assert q.size > 0.005 && q.size < 0.4 && length(q.off) < 0.6
+            let high = p.at(q.axis, q.sap).at[1] + q.off[1]
+            if q.whole == 1.0 && high > 0.9 {
+                crown += 1
+                assert high > FOOT
+            }
+        }
+        assert crown > 30
+    }
+}
+
+test "the same plant always has the same clouds, and a field has none" {
+    let (one, two) = (grow(VINE, 7).puffs(), grow(VINE, 7).puffs())
+    assert one.len() == two.len()
+    for i in 0..one.len() { assert one[i].off[0] == two[i].off[0] && one[i].size == two[i].size }
+    assert grow(FIELD, 1).puffs().len() == 0
+}

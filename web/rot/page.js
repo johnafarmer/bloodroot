@@ -11,7 +11,7 @@ const tolls = JSON.parse($('tolls').textContent);
 /** So many seconds the plant stands in flower before it begins, and where the ground begins in the box of the line. */
 const FLOWERS = 2.4, SURFACE = 40;
 
-// The air. It draws only when the plant does, or while night falls or day breaks.
+// The air. It draws only when the plant does, and in a breeze less often, or while night falls or day breaks.
 let behind = null, moment = null, dark = window.daylight.on ? 0 : 1, medium = plant.medium;
 let opened = 0;
 async function open() {
@@ -24,7 +24,7 @@ async function open() {
   paint();
 }
 /** After the numbers of the scene the air is told the moment of the death. */
-function paint() { if (behind && moment) { behind.draw(moment.clock, [...moment.scene, plant.rot], dark); air.style.cssText = 'opacity:1'; } }
+function paint(how = 'draw') { if (behind && moment) { behind[how](moment.clock, [...moment.scene, plant.rot], dark); air.style.cssText = 'opacity:1'; } }
 // A browser shows a canvas it has lost as a pale box, so it goes at once. Until it is drawn anew, the page itself is as dark or as light as the air was.
 air.addEventListener('webglcontextlost', (e) => { e.preventDefault(); behind = null; air.style.cssText = 'opacity:0;visibility:hidden'; });
 air.addEventListener('webglcontextrestored', open);
@@ -33,7 +33,7 @@ plant.addEventListener('moment', (e) => {
   if (begins && moment.clock >= (begins.at ??= moment.clock + begins.after)) { begins = null; plant.decay(); state(); }
   // Whoever writes the attribute by hand gets the air that goes with it.
   if (plant.medium !== medium) { medium = plant.medium; behind?.medium(medium); choose(); ground(); }
-  paint();
+  paint('follow');
 });
 
 // Letters and ground.
@@ -52,8 +52,8 @@ addEventListener('resize', fit);
 const light = $('light'), petals = light.querySelector('.petals'), LONG = 900;
 for (let i = 0; i < 8; i++) petals.insertAdjacentHTML('beforeend', `<path d="M0-6C-5.500-10-5-18 0-22 5-18 5.500-10 0-6z" transform="rotate(${i * 45}) scale(${i % 2 ? 0.86 : 1})"/>`);
 let turning = 0;
-/** The plant is asked for a picture of its own, since nothing else may move in it. */
-function darken(much) { dark = moon.night = much; plant.turn(...plant.turned); paint(); }
+/** The plant is asked for a picture of its own, since nothing else may move in it, and the air follows it. */
+function darken(much) { dark = moon.night = much; plant.turn(...plant.turned); }
 function shine(at_once) {
   const to = window.daylight.on ? 0 : 1, from = dark;
   light.ariaChecked = String(window.daylight.on);
@@ -138,6 +138,14 @@ $('mediums').addEventListener('change', (e) => {
   plant.change(medium);
   if (calm.matches) behind?.medium(medium); else behind?.change(medium, x, y);
   ground(); paint();
+});
+
+// Somebody wants no motion from now on. The plant has heard it first, and what the page itself has under way is over with it.
+matchMedia(calm.media).addEventListener('change', (e) => {
+  if (!e.matches) return;
+  grows = false; begins = null;
+  behind?.medium(plant.medium);
+  shine(true); state();
 });
 
 // A touch is where it begins. Who has found that out need not be told again.

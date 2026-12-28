@@ -1,0 +1,183 @@
+// The fourth medium. What is wood, stem or soil is painted as living tissue, and clouds hang where its leaves would be. Those are no paint on a surface: they are laid into a
+// volume, lit there, looked through at half the size of the picture, and put over the plant.
+//
+//   BULK, GOES, TINT   the volume: how much cloud, how much of it is grown and how large its puffs are, how far wind has carried it, and how much is a flower
+//   LIGHT        how much cloud lies between each place of it and its light, the sky and the ground, and how much of it is a flower
+//   NEAR, FAR    the clouds at half size, before the nearest and the farthest thing in each point, and DEEPS, how far away those are
+//   VEILED, VEILED_ABOUT   what LOOK and ABOUT are once the clouds hang in them
+//
+// None of it is made before cloud is first asked for.
+namespace medium
+
+const PAINT_CLOUD: u32 = 160
+const CAST_CLOUD: u32 = 170
+const LUMPING: u32 = 180
+const SPLAT: u32 = 181
+const LIGHTING: u32 = 182
+const MARCHING: u32 = 183
+const JOINING: u32 = 184
+const RAINING: u32 = 185
+const FINISH_CLOUD: u32 = 186
+const LUMPS: u32 = 120
+const BULK: u32 = 121
+const GOES: u32 = 122
+const LIGHT: u32 = 123
+const NEAR: u32 = 124
+const FAR: u32 = 125
+const DEEPS: u32 = 126
+const VEILED: u32 = 127
+const VEILED_ABOUT: u32 = 128
+const TINT: u32 = 129
+const LUMPED: u32 = 120
+const FILLED: u32 = 121
+const LIT: u32 = 122
+const HALF: u32 = 123
+const JOINED: u32 = 124
+const RAINED: u32 = 125
+
+const NO_PUSH: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+
+/// So many programs do only clouds need: each shape with its paint and its shade, and seven of their own.
+pub const CLOUD_PROGRAMS: u32 = 17
+
+/// Hands one of them to the card, which goes on with it by itself.
+pub fn cloud_program(mut book: shade.Book, which: u32) needs { stage.Card } {
+    if which < 10 {
+        let shape = which / 2
+        let at = book.join(body.clouded_shapes()[shape.to_u64()])
+        if which % 2 == 0 { stage.Card.program(PAINT_CLOUD + shape, "paint clouded", at, book.join(clouded_surface(shape, weathering()))) } else { stage.Card.program(CAST_CLOUD + shape, "cast clouded", at, book.join(cast())) }
+        return
+    }
+    if which == 10 { stage.Card.program(LUMPING, "lumping", book.join(whole()), book.join(lumping())) }
+    if which == 11 { stage.Card.program(SPLAT, "splat", book.join(body.splat()), book.join(splatted())) }
+    if which == 12 { stage.Card.program(LIGHTING, "lighting", book.join(whole()), book.join(lighting())) }
+    if which == 13 { stage.Card.program(MARCHING, "marching", book.join(whole()), book.join(marching())) }
+    if which == 14 { stage.Card.program(JOINING, "joining", book.join(whole()), book.join(joining())) }
+    if which == 15 { stage.Card.program(RAINING, "raining", book.join(body.rain()), book.join(dropping())) }
+    if which == 16 { stage.Card.program(FINISH_CLOUD, "finish clouded", book.join(whole()), book.join(body.taught(finish(), [], [("rain", " && glow.b <= 0.0")]))) }
+}
+
+/// Many cards finish a program only when something is drawn with it for the first time, and stand still for that long. So each is drawn with once, a few corners at a time and
+/// where the next picture covers it. Answers false after the last.
+pub fn cloud_first_draws(mut list: stage.List, b: body.Body, which: u32) -> bool {
+    if which == 0 { gather_clouds(mut list, b) }
+    if which == 1 {
+        list.pass(SHADED, stage.DEEP)
+        for shape: u32 in 0..5 { b.first_corners(mut list, CAST_CLOUD, shape, 1.0) }
+    }
+    if which >= 2 && which < 7 {
+        list.bind(5, GRAIN)
+        list.bind(6, SHADE)
+        list.bind(9, LIGHT)
+        list.pass(ROUGH, stage.COLOR + stage.DEEP)
+        b.first_corners(mut list, PAINT_CLOUD, which - 2, 0.0)
+        list.settle(ROUGH, SHEET, stage.COLOR + stage.DEEP)
+    }
+    if which == 7 {
+        hang_clouds(mut list, b, true)
+        list.bind(0, VEILED)
+        list.bind(1, VEILED_ABOUT)
+        list.pass(0, stage.COLOR)
+        list.how(0)
+        list.bind(3, CELLS)
+        list.draw(FINISH_CLOUD, NOTHING, 0, 3, 0, 0, NO_PUSH)
+    }
+    which < 7
+}
+
+/// Draws the block of lumps, once, when its program is there.
+pub fn cloud_lumps() needs { stage.Card } {
+    stage.Card.picture(LUMPS, stage.RGBA8, stage.SMOOTH + stage.SIZES + stage.REPEAT, LUMPS_WIDE, LUMPS_WIDE, LUMPS_WIDE, 4)
+    let list = stage.List.new(16)
+    for slice in 0..LUMPS_WIDE {
+        stage.Card.target(LUMPED, [LUMPS, slice, 0], [])
+        list.begin()
+        list.pass(LUMPED, 0)
+        list.how(0)
+        list.draw(LUMPING, NOTHING, 0, 3, 0, 0, [slice.to_f32(), 0.0, 0.0, 0.0])
+        if slice + 1 == LUMPS_WIDE { list.shrink(LUMPS) }
+        // The next slice takes the place of this target, so nothing may still draw on it.
+        list.pass(0, 0)
+        list.run()
+    }
+}
+
+/// The volume for the clouds of this plant.
+pub fn cloud_volume(c: body.Clouds) needs { stage.Card } {
+    let (wide, high) = c.sheet(1)
+    stage.Card.picture(BULK, stage.RGBA16F, stage.SMOOTH, wide, high, 0, 1)
+    stage.Card.picture(GOES, stage.RGBA16F, stage.SMOOTH, wide, high, 0, 1)
+    stage.Card.picture(TINT, stage.RG16F, stage.SMOOTH, wide, high, 0, 1)
+    stage.Card.target(FILLED, [BULK, 0, 0, GOES, 0, 0, TINT, 0, 0], [])
+    let (half_wide, half_high) = c.sheet(2)
+    stage.Card.picture(LIGHT, stage.RGBA16F, stage.SMOOTH, half_wide, half_high, 0, 1)
+    stage.Card.target(LIT, [LIGHT, 0, 0], [])
+}
+
+/// Called after `size`, once there are clouds.
+pub fn cloud_size(width: u32, height: u32) needs { stage.Card } {
+    let (wide, high) = ((width + 1) / 2, (height + 1) / 2)
+    stage.Card.picture(NEAR, stage.RGBA16F, 0, wide, high, 0, 1)
+    stage.Card.picture(FAR, stage.RGBA16F, 0, wide, high, 0, 1)
+    stage.Card.picture(DEEPS, stage.RG16F, 0, wide, high, 0, 1)
+    stage.Card.target(HALF, [NEAR, 0, 0, FAR, 0, 0, DEEPS, 0, 0], [])
+    stage.Card.picture(VEILED, stage.RGBA8, stage.SMOOTH + stage.SIZES, width, height, 0, 0)
+    stage.Card.picture(VEILED_ABOUT, stage.RGBA8, stage.SMOOTH + stage.SIZES, width, height, 0, 0)
+    stage.Card.target(JOINED, [VEILED, 0, 0, VEILED_ABOUT, 0, 0], [])
+    stage.Card.target(RAINED, [VEILED, 0, 0], [DEEP, 0, 0])
+}
+
+/// Whether clouds hang anywhere in this frame.
+pub fn cloudy(b: body.Body, frame: [f32]) -> bool { !rot.ON && b.clouds.many > 0 && used(frame, body.CLOUD) }
+
+/// Fills the volume and lights it, before anything is painted, since the plant stands in the shade of its clouds.
+fn gather_clouds(mut list: stage.List, b: body.Body) {
+    list.pass(FILLED, stage.COLOR)
+    list.how(stage.ADD)
+    b.draw_puffs(mut list, SPLAT)
+    list.pass(LIT, stage.COLOR)
+    list.how(0)
+    list.bind(3, BULK)
+    list.bind(4, TINT)
+    list.draw(LIGHTING, NOTHING, 0, 3, 0, 0, NO_PUSH)
+}
+
+/// Hangs the clouds into the picture. `storm` lets it rain.
+fn hang_clouds(mut list: stage.List, b: body.Body, storm: bool) {
+    list.bind(0, LOOK)
+    list.bind(1, ABOUT)
+    list.bind(2, DEEP)
+    list.bind(3, BULK)
+    list.bind(4, GOES)
+    list.bind(5, LUMPS)
+    list.bind(6, LIGHT)
+    list.pass(HALF, stage.COLOR)
+    list.how(0)
+    list.draw(MARCHING, NOTHING, 0, 3, 0, 0, NO_PUSH)
+    list.pass(JOINED, stage.COLOR)
+    list.how(0)
+    list.bind(3, NEAR)
+    list.bind(4, FAR)
+    list.bind(6, DEEPS)
+    list.draw(JOINING, NOTHING, 0, 3, 0, 0, NO_PUSH)
+    if storm {
+        list.pass(RAINED, 0)
+        list.how(stage.TEST + stage.OVER)
+        b.draw_rain(mut list, RAINING)
+    }
+    list.bind(5, GRAIN)
+}
+
+/// The paint of a plant that has clouds: everything real in it is living tissue in their shade.
+fn clouded_surface(shape: u32, move weathers: shade.Piece) -> shade.Piece {
+    let p = surface(shape)
+    let stands = body.taught(place_for(shape), [move weathers], [("veiled", " * veiled(s_at)")])
+    // The first piece of a name is the one that counts, so every medium asks this one.
+    let needs: Vec<shade.Piece> = [body.frame(), body.surface_in(), grid(), stands]
+    for need in p.needs { needs.push(need.clone()) }
+    p.needs = needs
+    body.taught(move p, [airing()], [
+        ("clouded", "Seam air = s; bool airy = s.now == int(${body.CLOUD}); if (airy) { s.now = LIVING; s.fresh = 0.0; } if (s.next == int(${body.CLOUD})) s.near_ = 0.0;"),
+        ("weather", "c = airs_in(c, airy ? weathered(c, s_at, p.kind == HEART || p.kind == THREAD) : c, air, max(p.rib, p.vein), p.kind == LEAF || p.kind == PETAL);"),
+    ])
+}

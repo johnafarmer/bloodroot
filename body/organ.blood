@@ -185,6 +185,7 @@ fn organ() -> shade.Piece {
           } else if (kind == HEART) {
             bend = form > 0.5 ? vec2(0.05, 1.5 * open_) : vec2(0.10, 1.75 * open_);
           }
+          /*~buds*/
           /*~dries*/
           face = normalize(face - toward * dot(toward, face));
           over = cross(toward, face);

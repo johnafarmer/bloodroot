@@ -14,8 +14,8 @@ namespace medium
 /// `shape` is the one of a body's shapes that it paints.
 fn surface(shape: u32) -> shade.Piece {
     let crumbles = shape == body.HULL
-    let meadow = shape == body.FIELD
-    let p = shade.piece("surface", [body.frame(), body.surface_in(), place(), seam(), living(), storybook(), pixel()], shade.Glsl"""
+    let meadow = shape == body.FIELD || shape == body.COAT
+    let p = shade.piece("surface", [body.frame(), body.surface_in(), place_for(shape), seam(), living(), storybook(), pixel()], shade.Glsl"""
         layout(location = 0) out vec4 look;
         layout(location = 1) out vec4 about;
         /*~behind*/
@@ -33,6 +33,7 @@ fn surface(shape: u32) -> shade.Piece {
           Seam s = seam_at(s_passed, max(p.rib, p.vein), rough);
           if ($meadow && s.now == PIXEL && (p.kind != GROUND || p.own != 0.5) && (p.kind != BLADE || dot(s_at.xz, s_at.xz) > 0.16)) discard;
           float solid = 1.0;
+          /*~clouded*/
           /*~bare*/
           if (earth) {
             float left = clamp((s_at.y + 0.064) / 0.075, 0.0, 1.0);
@@ -45,6 +46,7 @@ fn surface(shape: u32) -> shade.Piece {
             } else if (left < holds) discard;
           }
           vec3 c = painted(s.now, p, s);
+          /*~weather*/
           if (solid < 1.0) c *= mix(vec3(0.56, 0.68, 0.60), vec3(1.0), smoothstep(0.10, 0.66, solid));
           float work = 0.0;
           if (s.fresh > 0.0) {

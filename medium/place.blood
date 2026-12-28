@@ -101,16 +101,16 @@ fn place() -> shade.Piece {
 
         Place here() {
           Place p;
-          p.kind = int(s_who.x + 0.5); p.own = s_who.y;
+          p.kind = int(s_who.x + 0.5); p.own = s_who.y;/*~only*/
           p.v = normalize(eye.xyz - s_at);
           p.n = normalize(s_normal);
           if (dot(p.n, p.v) < 0.0 && !axis_(p.kind)) p.n = -p.n;
           p.sun_ = dot(p.n, sun.xyz);
-          p.lit = sunlight(s_at, p.n);
+          p.lit = sunlight(s_at, p.n)/*~veiled*/;
           p.grown = s_life.y; p.open = s_life.z; p.thin = s_life.w;
           p.ripe = smoothstep(0.02, 0.34, s_life.x) * p.grown;
           p.rib = p.vein = 0.0; p.bulge = 0.5; p.slope = vec2(0.0); p.bare = 0.0; p.litter = false; p.cover = 0.0;
-          p.field = p.kind == BLADE || p.kind == SEED || (p.kind == GROUND && s_skin.w <= 1e-6);
+          p.field = p.kind == BLADE || p.kind == SEED || (p.kind == GROUND && s_skin.w <= 1e-6);/*~afield*/
           if (p.field) {
             float off = distance(eye.xyz, s_at);
             vec4 g = texture(t5_grain, s_at.xz * 0.37), broad = texture(t5_grain, s_at.xz * 0.043);
@@ -128,7 +128,7 @@ fn place() -> shade.Piece {
             p.bare = p.kind == WOOD ? clamp(s_skin.w, 0.0, 1.0) : 0.0;
             return p;
           }
-          p.litter = p.kind == GROUND && s_skin.w > 1e-6 && s_skin.w < 0.5;
+          p.litter = p.kind == GROUND && s_skin.w > 1e-6 && s_skin.w < 0.5;/*~bare*/
           if (p.kind == GROUND && p.field) p.cover = clamp(s_life.y, 0.0, 1.0) * mix(0.45, 1.0, smoothstep(1.0, 3.5, distance(eye.xyz, s_at)));
           if ((p.kind == GROUND && !p.litter) || (p.kind == MOSS && s_life.w < 0.5)) {
             p.at = vec2(0.0, p.kind == MOSS ? 0.35 : s_skin.z); p.skin = s_at.xz; p.rim = 1.0; p.wide = p.kind == MOSS ? 0.0 : 100.0;
@@ -170,4 +170,10 @@ fn place() -> shade.Piece {
     // At the border one goes over into the other point by point.
     if rot.ON { return body.taught(move p, [], [("held", " && (s_rot.y < 0.5 || s_rot.w <= 0.0 && s_rot.x < 0.05 * dice(gl_FragCoord.yx))")]) }
     p
+}
+
+/// The same for a shape that has nothing but blades and soil. What it and the mediums know of other kinds falls away when the card makes the program, and that is most of the work for a point.
+fn place_for(shape: u32) -> shade.Piece {
+    if shape != body.COAT { return place() }
+    body.taught(place(), [], [("only", " p.kind = p.kind == GROUND ? GROUND : BLADE;"), ("afield", " p.field = true;"), ("bare", " p.litter = false;")])
 }

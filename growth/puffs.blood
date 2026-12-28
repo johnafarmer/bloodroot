@@ -1,0 +1,126 @@
+// Where clouds hang on a plant that has them in place of leaves. They are worked out from its leaves and petals, once, so they come in the very same flushes.
+namespace growth
+
+/// One soft ball of cloud. Many of them melt into one body, and nobody ever sees one alone.
+@derive(Copy)
+pub struct Puff {
+    /// It hangs from an axis at a sap distance, as an organ does.
+    pub axis: u32
+    pub sap: f32
+    pub birth: f32
+    pub span: f32
+    /// From the middle of the axis to the bud it comes out of, and to where it floats in the end.
+    pub bud: [f32; 3]
+    pub off: [f32; 3]
+    /// How far it reaches from its middle.
+    pub size: f32
+    pub seed: f32
+    /// 1 for the cloud of a flower.
+    pub bloom: f32
+    /// How loose it hangs, 0 at the stem to 1 at the crown of its cloud. What is loose trails farther in the wind, and from 0.4 on it comes out of the cloud below it and not out of a bud.
+    pub loose: f32
+    /// How much of a cloud it ever becomes: 1 for a full round one, little for one that stays a torn wisp.
+    pub whole: f32
+}
+
+/// The middle of a cloud that has been given its place.
+@derive(Copy)
+struct Mass {
+    at: [f32; 3]
+    size: f32
+}
+
+/// So far apart are two clouds at least, in lengths of their leaf, and so near does a leaf have to be to join one.
+const APART: f32 = 1.45
+const JOINS: f32 = 0.85
+/// A leaf no larger than this has not enough in it for a round cloud and keeps a wisp.
+const WISP: f32 = 0.15
+
+/// All clouds of a plant. Large leaves come first and get a cloud each. A leaf close to one swells it, and one that finds no room keeps a wisp, unless it would lie on the soil.
+/// The leaves of an oak share one crown, and the leaf beside a white flower gets none, or it would hide the flower.
+pub fn Plant.puffs(p: Plant) -> Vec<Puff> {
+    let all: Vec<Puff> = []
+    let starry = [false for _ in p.axes]
+    for o in p.organs { if o.kind == STAR { starry[o.axis.to_u64()] = true } }
+    let leaves = [o for o in p.organs if o.kind == LEAF && o.form >= 0.0 && !starry[o.axis.to_u64()]]
+    leaves.sort_by({ a, b => if a.size > b.size { .Less } else if a.size < b.size { .Greater } else { .Equal } })
+    let masses: Vec<Mass> = []
+    for o in leaves {
+        let on = p.at(o.axis, o.sap).at
+        let off = along(along(o.off, o.toward, o.size * 0.20), [0.0, 1.0, 0.0], o.size * 0.16)
+        let at = add(on, off)
+        let c = Chance.of((o.seed * 16777216.0).to_u32())
+        let near_: f32 = 9.0
+        for m in masses { near_ = std.num.min(near_, length(sub(m.at, at)) / std.num.max(m.size, o.size)) }
+        let one = Puff { axis: o.axis, sap: o.sap, birth: o.birth, span: o.span, bud: o.off, off, size: o.size * 0.72, seed: o.seed, bloom: 0.0, loose: 0.3, whole: 1.0 }
+        if p.veils(at) { continue }
+        if near_ > APART && o.size > WISP {
+            masses.push(Mass { at, size: o.size })
+            p.heap(mut c, mut all, one)
+        } else if near_ < JOINS {
+            all.push(Puff { size: o.size * 0.50, loose: 0.38, ..one })
+        } else if at[1] > 0.25 { 
+            // It lies along its stem and is torn.
+            let way = p.heading(o.axis, o.sap)
+            all.push(Puff { off: along(along(o.off, way, o.size * c.between(0.5, 0.8)), [0.0, 1.0, 0.0], o.size * 0.12), size: 0.046, loose: 0.9, whole: 0.15, ..one })
+        }
+    }
+    all = [q for q in all if !p.hides(q)]
+    for o in p.organs { if o.kind == PETAL { p.petal_puffs(mut all, o) } else if o.kind == STAR { p.star_puff(mut all, o) } }
+    p.crown(mut all)
+    p.frond_mist(mut all)
+    all
+}
+
+/// Whether a puff hangs before the heart of a flower, or strong wind would carry it there.
+fn Plant.hides(p: Plant, q: Puff) -> bool {
+    let at = add(p.at(q.axis, q.sap).at, q.off)
+    for f in p.organs {
+        // The first ring of petals speaks for the flower.
+        if f.kind != PETAL || f.form != 0.0 { continue }
+        for i in 0..4 {
+            let to = sub(along(at, [0.9, 0.0, 0.44], (0.05 + 0.18 * q.loose) * 0.3 * i.to_f32()), p.at(f.axis, f.sap).at)
+            let front = dot(to, f.toward)
+            if front > -0.02 && front < 0.6 && length(flat(to, f.toward)) < f.size * 0.40 + q.size * 0.8 { return true }
+        }
+    }
+    false
+}
+
+/// A cloud builds from its foot: a broad low body, then towers that stand on it, each a little later than the one below.
+fn Plant.heap(p: Plant, mut c: Chance, mut all: Vec<Puff>, one: Puff) {
+    let r = one.size
+    all.push(Puff { size: r * 0.80, ..one })
+    let turn = c.between(0.0, 6.0)
+    // The low ones lie round it and make its foot broad and level.
+    for i in 0..5 {
+        let way = ahead(turn + i.to_f32() * 1.2566 + c.between(-0.3, 0.3))
+        let size = r * c.between(0.38, 0.60)
+        all.push(Puff {
+            off: along(along(one.off, way, r * c.between(0.70, 1.05)), [0.0, 1.0, 0.0], r * c.between(-0.16, 0.06)), size, birth: one.birth + one.span * c.between(0.12, 0.35), span: one.span * 0.75,
+            bud: along(one.off, way, r * 0.35), seed: c.part(), loose: 0.45, ..one
+        })
+    }
+    // The high ones make its crown. No two are the same size, and one leads.
+    for i in 0..5 {
+        let way = ahead(turn + 1.0 + i.to_f32() * 2.39996)
+        let high = if i == 0 { 1.15 } else { c.between(0.45, 0.95) }
+        let size = r * (if i == 0 { 0.54 } else { c.between(0.32, 0.50) })
+        all.push(Puff {
+            off: along(along(one.off, way, r * (if i == 0 { 0.22 } else { c.between(0.45, 0.80) })), [0.0, 1.0, 0.0], r * high), size, birth: one.birth + one.span * (0.25 + 0.30 * high), span: one.span * 0.70,
+            bud: along(one.off, [0.0, 1.0, 0.0], r * 0.35), seed: c.part(), loose: 0.45 + 0.55 * high, ..one
+        })
+    }
+}
+
+/// A flower opens into a ring of cloud: each petal gives it one ball near the heart and one farther out, no two the same. What stands in the middle stays as it grew.
+fn Plant.petal_puffs(p: Plant, mut all: Vec<Puff>, o: Organ) {
+    let c = Chance.of((o.seed * 16777216.0).to_u32())
+    let one = Puff {
+        axis: o.axis, sap: o.sap, birth: o.birth + o.span * 0.42, span: o.span * 0.45, bud: scale(o.toward, o.size * 0.25), off: [0.0, 0.0, 0.0], size: o.size, seed: o.seed, bloom: 1.0, loose: 0.2, whole: 1.0,
+    }
+    let out = c.between(0.40, 0.50)
+    all.push(Puff { off: along(scale(o.face, o.size * out), o.toward, o.size * -0.12), size: o.size * c.between(0.23, 0.28), ..one })
+    let far_ = c.between(0.66, 0.84)
+    all.push(Puff { off: along(scale(o.face, o.size * far_), o.toward, o.size * c.between(-0.02, 0.10)), size: o.size * c.between(0.24, 0.35), bloom: 0.25, birth: one.birth + o.span * 0.10, seed: c.part(), loose: 0.6, ..one })
+}

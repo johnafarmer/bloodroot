@@ -22,6 +22,12 @@ struct Sky {
     dawns: Vec<Dawn>
     clock: f32
     scene: [f32; 17]
+    /// How many programs of the air of clouds the card has been given, how many of them have been drawn with ahead of a change, and which is being tried just now.
+    ordered: u32
+    tried: u32
+    trying: u32
+    /// Width, height, clock and night of the last picture.
+    drawn: [f32; 4]
 }
 
 /// Where the moment of a death stands among the numbers of a scene. An air is never asked where the foot of the plant shows, so its place is free.
@@ -33,7 +39,7 @@ fn Sky.new(medium: f32) -> Sky needs { stage.Card } {
     stage.Card.program(UNDER, "under", book.join(undergrowth()), book.join(undergrown()))
     for i in 0..book.names.len() { stage.Card.piece(i.to_u32(), book.names[i]) }
     stage.Layout.new().make(SKY, 0)
-    Sky { list: stage.List.new(64), medium, dawns: [], clock: 0.0, scene: [0.0; 17] }
+    Sky { list: stage.List.new(64), medium, dawns: [], clock: 0.0, scene: [0.0; 17], ordered: 0, tried: 0, trying: 0, drawn: [0.0; 4] }
 }
 
 fn Sky.now(mut s: Sky, medium: f32) {
@@ -61,9 +67,15 @@ fn Sky.shows(s: Sky, medium: f32) -> bool {
     false
 }
 
-/// `night` is how much of it is night, 0 to 1.
-fn Sky.draw(mut s: Sky, width: f32, height: f32, clock: f32, night: f32) needs { stage.Card } {
+/// So long a picture of an air lasts in a breeze, less what the refresh of a screen may come early: a fifteenth of a second where grass bends, and a quarter where only a
+/// wash dries.
+const GRASS_BENDS: f32 = 0.058
+const WASH_DRIES: f32 = 0.24
+
+/// `night` is how much of it is night, 0 to 1. Answers for how many seconds the picture will do, as long as the page has nothing new to say but the clock.
+fn Sky.draw(mut s: Sky, width: f32, height: f32, clock: f32, night: f32) -> f32 needs { stage.Card } {
     s.clock = clock
+    s.drawn = [width, height, clock, night]
     let shape = width / height
     let scene = s.scene
     let half = scene[1]
@@ -86,11 +98,43 @@ fn Sky.draw(mut s: Sky, width: f32, height: f32, clock: f32, night: f32) needs {
     s.list.begin()
     s.list.pass(0, stage.DEEP)
     s.list.how(0)
-    s.list.draw(SKY, SKY, 0, 3, 0, 0, push)
+    let airy = s.airy()
+    if !rot.ON && s.ordered > 0 { s.list.bind(0, COINS) }
+    if !rot.ON && s.trying == 1 { s.list.draw(OPEN_FAR, SKY, 0, 3, 0, 0, push) }
+    if !rot.ON && s.trying == 2 { s.list.draw(OPEN_LAND, SKY, 0, 3, 0, 0, push) }
+    // Where cloud is alone, no other air is painted under it.
+    if !airy || s.dawns.len() > 0 {
+        let under = push
+        if airy {
+            let all = s.others()
+            under[19] = all[0]
+            for i in 0..s.dawns.len() { under[20 + i] = all[i + 1] }
+        }
+        s.list.draw(SKY, SKY, 0, 3, 0, 0, under)
+        if airy { s.list.how(stage.OVER) }
+    }
+    if airy {
+        let far_ = far_strike(clock, scene[5], night)
+        push[35] = far_[0]
+        push[33] = far_[1]
+        s.list.draw(OPEN_FAR, SKY, 0, 3, 0, 0, push)
+        s.list.how(stage.OVER)
+        s.list.draw(OPEN_LAND, SKY, 0, 3, 0, 0, push)
+    }
     // A field brings its own grass.
     if !field { for kind in [GRASS, STROKES, MARKS] { s.grow(kind, kind, stage.TEST + (if kind == STROKES { stage.OVER } else { stage.WRITE }), mut push) } }
+    if !field && !rot.ON && (airy || s.trying == 3) {
+        push[33] = GRASS.to_f32()
+        push[34] = body.CLOUD.to_f32()
+        s.list.how(stage.TEST + stage.WRITE)
+        s.list.draw(OPEN_GRASS, SKY, 0, EACH[GRASS.to_u64()], 0, MANY[GRASS.to_u64()], push)
+    }
     if night > 0.0 { for medium: u32 in 0..3 { s.grow(FLIES, medium, stage.TEST + stage.OVER, mut push) } }
     s.list.run()
+    if s.dawns.len() > 0 { return 0.0 }
+    // Lightning dies away and never quite ends. Below this nobody sees it.
+    if airy && far_strike(clock, scene[5], night)[0] > 0.004 { return BREEZE }
+    if s.medium == 1.0 { WASH_DRIES } else { if s.medium == 2.0 { till_next(clock, 8.0) } else { GRASS_BENDS } }
 }
 
 /// Draws one kind of what stands on the ground, if its medium shows.

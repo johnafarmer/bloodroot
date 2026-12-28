@@ -34,7 +34,7 @@ fn rolls() -> str {
     text
 }
 
-fn ground() -> shade.Piece {
+pub fn ground() -> shade.Piece {
     let waves = rolls()
     let p = shade.piece("ground", [frame(), chances()], shade.Glsl"""
         /// Where the ground ends at this moment. It opens ahead of the growth.

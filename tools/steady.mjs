@@ -4,6 +4,7 @@
 // `camera` the camera alone: it draws back from a plant and goes round the field.
 //   --rot 0.4 --way dry   draws a plant at that moment of its death, with the build that knows rot. The case `die` goes on from there at the pace of the element.
 //   --build a.js,b.js   draws each of these builds and counts the points in which the later ones differ from the first
+//   --night 1   how much of it is night, for a meadow and for clouds
 //   --crop 0.4,0.3,0.2,0.2   the part of the picture on the sheets, as x, y, width and height from 0 to 1. --sheet 6 frames go on one, with what changed since the one before under each.
 //   --clip             also writes every case as an MP4, which needs ffmpeg
 // The numbers, in percent of the points the plant covers, and in pixel art of its squares:
@@ -19,15 +20,16 @@ import { chromium } from 'playwright-core';
 
 const text = (fallback) => ({ type: 'string', default: fallback }), root = join(import.meta.dirname, '..');
 const { values: v } = parseArgs({ options: {
-  build: text(''), rot: text(''), way: text(''), subject: text('vine,stump,field'), medium: text('storybook,pixel'), case: text('breath,wind,grow,camera'), at: text('0.6'), frames: text('24'), fps: text('30'),
+  build: text(''), rot: text(''), way: text(''), subject: text('vine,stump,field'), medium: text(process.argv.some((a) => a === '--rot' || a === '--way') ? 'storybook,pixel' : 'storybook,pixel,cloud'), night: text('0'), case: text('breath,wind,grow,camera'), at: text('0.6'), frames: text('24'), fps: text('30'),
   size: text('640x720'), seed: text('1'), wind: text('0.25'), crop: text('0.35,0.35,0.3,0.3'), sheet: text('6'), out: text('out/steady'), back: text('#22302b'), clip: { type: 'boolean', default: false } } });
 const list = (s) => s.split(','), [width, height] = v.size.split('x').map(Number);
 
 /** Runs in the page: draws one case and compares its frames. */
 async function run({ js, before, subject, medium, how, v, width, height }) {
-  const { plant, decay } = await import('data:text/javascript;base64,' + js), fps = +v.fps, many = +v.frames, still = !['wind', 'breath', 'page'].includes(how);
+  const { plant, decay, moon } = await import('data:text/javascript;base64,' + js), fps = +v.fps, many = +v.frames, still = !['wind', 'breath', 'page'].includes(how);
   const canvas = document.createElement('canvas'), it = await plant(canvas, subject, +v.seed), death = decay?.(it), flat = new OffscreenCanvas(width, height), pen = flat.getContext('2d', { willReadFrequently: true });
   const at = subject === 'field' && how === 'camera' ? 1 : ['grow', 'grown', 'page', 'camera'].includes(how) ? +v.at : 1;
+  if (moon) moon.night = +v.night;
   it.size(width, height); it.medium(medium); it.wind(still ? 0 : how === 'breath' ? 1e-5 : +v.wind); it.room(0, 0, 1, 1);
   const frames = [], life = (n) => (['grow', 'grown', 'page'].includes(how) ? at + n / fps / 16 : at);
   let high = 1, low = 0;

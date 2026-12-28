@@ -42,6 +42,24 @@ fn Hills.at(h: Hills, x: f32, z: f32) -> f32 {
 
 fn eased(t: f32) -> f32 { t * t * t * (t * (t * 6.0 - 15.0) + 10.0) }
 
+/// The same for a single place, without the square.
+fn hill(x: f32, z: f32) -> f32 {
+    let (cx, cz) = (std.f32.floor(x), std.f32.floor(z))
+    let (fx, fz) = (eased(x - cx), eased(z - cz))
+    let (u, v) = ((cx.to_i32() + 32768).to_u32(), (cz.to_i32() + 32768).to_u32())
+    growth.mix(growth.mix(dice(u, v, 7)[0], dice(u + 1, v, 7)[0], fx), growth.mix(dice(u, v + 1, 7)[0], dice(u + 1, v + 1, 7)[0], fx), fz)
+}
+
+/// Where the wind goes, along x and along z.
+pub const WIND: [f32; 2] = [0.9, 0.44]
+
+/// How thick the clouds of a meadow gather at a place, as `banks` in body/drift.blood tells the card, but for what it says of the first plant and the end of the field.
+pub fn gathers(x: f32, z: f32) -> f32 {
+    let along = x * WIND[0] + z * WIND[1]
+    let across = z * WIND[0] - x * WIND[1]
+    0.72 * hill(along * 0.30 + 41.0, across * 0.62 + 41.0) + 0.28 * hill(along * 0.95 + 77.0, across * 1.70 + 77.0)
+}
+
 /// How long a way along the ground is.
 fn level(x: f32, z: f32) -> f32 { std.f32.sqrt(x * x + z * z) }
 

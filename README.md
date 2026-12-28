@@ -6,19 +6,36 @@
 
 <h3 align="center">Plants that grow live and change where you tap.</h3>
 
-<p align="center">Written in the Blood programming language, Bloodroot grows a vine, a stump and a meadow live in your browser, in three mediums: living, storybook and pixel art. Any plant can also go on past the flower into <a href="https://bloodroot.johnf.work/rot">Blood Rot</a>, where four deaths leave something else alive.</p>
+<p align="center">Written in the Blood programming language, Bloodroot grows a vine, a stump and a meadow live in your browser, in four mediums: living, storybook, pixel art and cloud. Any plant can also go on past the flower into <a href="https://bloodroot.johnf.work/rot">Blood Rot</a>, where four deaths leave something else alive.</p>
 
 <p align="center">It is shared under MIT so you can take it apart, make your own Blood visuals, and put something new out there.</p>
 
-## One vine, three mediums
+## Two films
 
-![The same climbing vine three times on dark green: with wet leaves and soft light, in ink and watercolor, and in large square pixels. Every leaf and flower stands in the same place.](docs/images/mediums.webp)
+<p align="center">
+  <a href="https://videos.johnf.work/bloodroot/bloodroot.mp4"><picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/film-bloodroot-still.webp">
+    <img src="docs/images/film-bloodroot.webp" width="44%" alt="Moments from the film Bloodroot, without sound. Blood splashes on bare soil and shoots up as a vine. A flower of blood opens, and the vine and then a tree stump turn from blood into green leaves and flowers. A tap turns one flower into pixels. At last the name BLOODROOT grows out of blood, its lower half into wood, leaves and violet flowers.">
+  </picture></a>
+  <a href="https://videos.johnf.work/bloodroot/blood-rot.mp4"><picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/film-bloodrot-still.webp">
+    <img src="docs/images/film-bloodrot.webp" width="44%" alt="Moments from the film Blood Rot, without sound. One O of the name BLOODROOT turns to blood and falls. Moths of blood sit on a bare vine and go pale, red bells rise before the moon and turn violet, a hanging flower opens out of a dry skin, and mushrooms light up green. At last the name BLOOD ROT stands there in blood and pale wood, with moths, bells and glowing mushrooms on it.">
+  </picture></a>
+</p>
+
+Watch them whole, with sound: **[Bloodroot](https://videos.johnf.work/bloodroot/bloodroot.mp4)** (39 seconds, 52 MB) and **[Blood Rot](https://videos.johnf.work/bloodroot/blood-rot.mp4)** (39 seconds, 50 MB). The plants and their deaths are Bloodroot's own. The blood, and some of what is seen up close, was made for the films.
+
+## One vine, four mediums
+
+![The same climbing vine four times on dark green: with wet leaves and soft light, in ink and watercolor, in large square pixels, and with clouds in place of its leaves. Every stem stands in the same place.](docs/images/mediums.webp)
 
 Tap a plant to change its medium where you touch it. The change runs along the sap through stem, branches and leaves. Grow a vine, a stump that comes back to life or one blade of grass that becomes a meadow, and step through any moment of its life, forwards or backwards.
 
-To try it, open [the page](https://bloodroot.johnf.work/) in a browser with WebGL2. It opens at night, and the small moon at the top right turns on daylight.
+In cloud, stems and wood stay real. Each leaf pales and shuts into its bud, and a wisp comes out and builds into a cloud. By day the clouds are white and sunlit. By night they are a storm, dark and silver at the crowns, with light rain and now and then a soft light from inside.
 
-To keep it, open [its file](dist/bloodroot.html), press **Download raw file** and open the saved file. The whole page is one file, 168 KB with gzip, and needs no network.
+To try it, open [the page](https://bloodroot.johnf.work/) in a browser with WebGL2. It opens at night, and the small moon at the top right turns on daylight. In cloud, it turns the storm into a sunny day.
+
+To keep it, open [its file](dist/bloodroot.html), press **Download raw file** and open the saved file. The whole page is one file, 219 KB with gzip, and needs no network.
 
 ## Blood Rot
 
@@ -33,7 +50,7 @@ After the flower, any plant can go on into its death, forwards or backwards, beg
 
 ## Put one on a page
 
-Download [`dist/bloodroot.js`](dist/bloodroot.js), a file of 134 KB with gzip that needs WebGL2 and no network, and put it beside your page to add a growing plant:
+Download [`dist/bloodroot.js`](dist/bloodroot.js), a file of 183 KB with gzip that needs WebGL2 and no network, and put it beside your page to add a growing plant:
 
 ```html
 <script type="module" src="bloodroot.js"></script>
@@ -48,7 +65,7 @@ The plant is as large as its box, and your page shows through wherever nothing g
 | --- | --- |
 | `subject` | `vine`, `stump` or `field`, which is the meadow |
 | `seed` | A whole number. The same number is the same plant everywhere. |
-| `medium` | `living`, `storybook` or `pixel`. Setting it later turns the whole plant at once. |
+| `medium` | `living`, `storybook`, `pixel` or `cloud`. Setting it later turns the whole plant at once. |
 | `growth` | The moment of its life, 0 to 1 |
 | `autoplay`, `seconds` | It grows by itself once it is seen, and how long that takes: 16 if nothing is said |
 | `wind` | 0 for still air to 1 for a gale |
@@ -60,8 +77,11 @@ Every attribute has a property of the same name, and a script can ask for more:
 | `play()`, `pause()`, `playing` | Grows it from where it is, or anew when it is grown |
 | `change('pixel', event)` | Runs a change of medium through the plant from a pointer event, or any `{ clientX, clientY }` |
 | `change('pixel')` | Runs it from the root |
+| `prepare('cloud')` | Gets clouds ready ahead of the first change to cloud, and answers a promise. Without it, that change starts about a second late. |
 | `turn(yaw, pitch)`, `turned` | Turns it, in radians |
 | `flush(from, to)` | How much comes to life between two moments, 1 for the average |
+
+Clouds have a day and a night. Import `moon` from `bloodroot.js` and set `moon.night` from 0 (a sunny day) to 1 (a storm) for all plants on the page.
 
 | Event | When |
 | --- | --- |
@@ -108,7 +128,7 @@ That plant is held at 0.4 of its death. Put this below it, and it goes on dying 
 </script>
 ```
 
-The file is 210 KB with gzip and holds everything above as well. Whoever wants only the green side needs none of it. At `rot` 0 a plant is what it is without them.
+The file is 214 KB with gzip and holds everything above as well, except clouds. Whoever wants only the green side needs none of it. At `rot` 0 a plant is what it is without them.
 
 | Attribute | Says |
 | --- | --- |
@@ -155,6 +175,7 @@ The pictures use Chrome. `CHROME` names another browser of its family.
 
 - **A plant is grown once.** Every part remembers when it was born and how far along the sap it is from the root. Any moment is drawn straight from that, so going back is as easy as going on.
 - **Bodies know no medium.** Vertex programs turn the plant into surfaces, and each medium paints the same surfaces its own way. A change of medium is a distance along the sap.
+- **A cloud fills a space.** Light is followed through it, while the other three mediums paint the skin of the plant.
 - **Blood decides, and the page carries out.** Plants, camera, wind, touch and the programs for the graphics card are written in Blood and run as WebAssembly. The JavaScript hands over what a person does.
 
 [SHAPE.md](SHAPE.md) is the contract between the parts.
@@ -169,17 +190,10 @@ One small file and one line make a way to rot of your own. [SHAPE.md](SHAPE.md#t
 
 ## What is early
 
-- Three plants, three mediums and four deaths are here so far, and no phone has been measured yet.
+- Three plants, four mediums and four deaths are here so far, and no phone has been measured yet.
 - Attribute, script and event names may still change.
 - The Blood programming language is young.
 
 ## License
 
 MIT License, Copyright (c) 2026 John Farmer. The text is in [LICENSE](LICENSE). What comes from others keeps its own license, in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The built files carry all of it at their end.
-
-## Same blood
-
-<p align="center">
-  <a href="https://github.com/johnafarmer/blood-vessel"><img src="https://raw.githubusercontent.com/johnafarmer/blood-vessel/main/docs/images/cover.webp" width="36%" alt="BLOOD VESSEL in gold letters over a dark red sea, seen from behind the bone wheel of a ship under veined, skin-like sails. Opens its page."></a>
-  <a href="https://github.com/johnafarmer/blood-alert"><img src="https://raw.githubusercontent.com/johnafarmer/blood-alert/main/docs/images/banner.jpg" width="61%" alt="BLOOD ALERT in bone letters splashed with red blood, which falls in drops to a still, dark pool that mirrors them. Opens its page."></a>
-</p>

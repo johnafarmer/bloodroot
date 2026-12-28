@@ -1,0 +1,87 @@
+namespace view
+
+test "on every plant at most three flashes begin in any second, near and far together" {
+    let eye = [2.7f32, 1.1, -4.0]
+    for subject in [growth.VINE, growth.STUMP, growth.FIELD] {
+        let plant = growth.grow(subject, 1)
+        let puffs = plant.puffs()
+        let begun: Vec<f32> = []
+        let (before, rising, flashes) = ([0.0f32; 2], [false; 2], [0u32; 2])
+        let lit = 0u32
+        for i in 0..6000 {
+            let clock = i.to_f32() / 50.0
+            let near_ = if subject == growth.FIELD { strike_low(eye, 1.0, clock, 0.25, 1.0) } else { strike(puffs, plant, 1.0, clock, 0.25, 1.0) }
+            let brightness = [near_[3], far_strike(clock, 0.25, 1.0)[0]]
+            // Count a new brightening after a fade, even if the previous flash has not gone dark.
+            for source in 0..2 {
+                let now = brightness[source]
+                if now > 0.02 && now > before[source] && !rising[source] {
+                    begun.push(clock)
+                    flashes[source] += 1
+                    rising[source] = true
+                }
+                if now < before[source] { rising[source] = false }
+                before[source] = now
+            }
+            if near_[3] > 0.1 { lit += 1 }
+        }
+        assert flashes[0] > 5 && flashes[1] > 0
+        assert lit < 600
+        for i in 3..begun.len() { assert begun[i] - begun[i - 3] > 1.0 }
+    }
+}
+
+test "a flash over a meadow stands where clouds have come, and never by day or without wind" {
+    let eye = [2.7f32, 1.1, -4.0]
+    let lit = 0u32
+    for i in 0..4000 {
+        let clock = i.to_f32() / 20.0
+        let s = strike_low(eye, 1.0, clock, 0.25, 1.0)
+        if s[3] > 0.1 {
+            lit += 1
+            assert s[0] * s[0] + s[2] * s[2] < 26.0
+        }
+        assert strike_low(eye, 1.0, clock, 0.25, 0.0)[3] == 0.0 && strike_low(eye, 1.0, clock, 0.0, 1.0)[3] == 0.0 && strike_low(eye, 0.2, clock, 0.25, 1.0)[3] == 0.0
+    }
+    assert lit > 10 && lit < 800
+}
+
+test "there is no lightning by day, without wind or before a cloud has grown" {
+    let p = growth.grow(growth.VINE, 1)
+    let puffs = p.puffs()
+    for i in 0..600 {
+        let clock = i.to_f32() / 20.0
+        assert strike(puffs, p, 1.0, clock, 0.25, 0.0)[3] == 0.0
+        assert strike(puffs, p, 1.0, clock, 0.0, 1.0)[3] == 0.0
+        assert strike(puffs, p, 0.0, clock, 0.25, 1.0)[3] == 0.0
+    }
+}
+
+/// How bright lightning is at night, on a plant or its meadow and far behind it.
+fn bolts(p: growth.Plant, puffs: [growth.Puff], eye: [f32; 3], clock: f32, wind: f32) -> [f32; 2] {
+    let near_ = if p.axes.len() == 0 { strike_low(eye, 1.0, clock, wind, 1.0) } else { strike(puffs, p, 1.0, clock, wind, 1.0) }
+    [near_[3], far_strike(clock, wind, 1.0)[0]]
+}
+
+test "once the wind has to be still no picture has lightning, near or far, on any plant" {
+    let eye = [2.7f32, 1.1, -4.0]
+    for subject in [growth.VINE, growth.STUMP, growth.FIELD] {
+        let plant = growth.grow(subject, 1)
+        let puffs = plant.puffs()
+        let seen = [0u32; 2]
+        for i in 0..600 {
+            let clock = i.to_f32() / 10.0
+            let wind = Spring.rest(0.25)
+            let before = bolts(plant, puffs, eye, clock, wind.at)
+            for k in 0..2 { if before[k] > 0.1 { seen[k] += 1 } }
+            wind.still()
+            // The pictures that follow, a sixtieth of a second apart.
+            for n in 0..60 {
+                wind.step(1.0 / 60.0, 2.5, 0.8)
+                let now = bolts(plant, puffs, eye, clock + n.to_f32() / 60.0, wind.at)
+                assert now[0] == 0.0 && now[1] == 0.0
+            }
+        }
+        assert seen[0] > 5 && seen[1] > 5
+    }
+}

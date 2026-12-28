@@ -1,0 +1,159 @@
+// When the clouds of a plant come to its canvas, and what a storm does in them.
+namespace view
+
+/// Whether cloud is in this frame and has not been on this canvas before.
+fn App.asks_for_cloud(a: App) -> bool { !a.overcast && a.airy() }
+
+/// Whether cloud is anywhere on this plant.
+fn App.airy(a: App) -> bool {
+    if rot.ON { return false }
+    if a.medium == body.CLOUD.to_f32() { return true }
+    for c in a.changes { if c.to == body.CLOUD.to_f32() { return true } }
+    false
+}
+
+/// Which clouds it has: 0 for those of a plant, 1 for those of a meadow.
+fn App.kind(a: App) -> u64 { if a.subject == growth.FIELD { 1 } else { 0 } }
+
+/// Whether the card still has to be given some of the programs they need.
+fn App.lacks(a: App) -> bool { a.ordered[a.kind()] < [medium.CLOUD_PROGRAMS, medium.DRIFT_PROGRAMS][a.kind()] }
+
+/// Hangs clouds on the plant. The first time, everything they need is made.
+fn App.cloud_over(mut a: App) needs { stage.Card } {
+    if rot.ON { return }
+    while a.lacks() { a.order() }
+    if a.overcast || !a.hung { a.hang() }
+    if a.overcast { return }
+    a.overcast = true
+    medium.cloud_lumps()
+    medium.cloud_size(a.width, a.height)
+}
+
+/// Works out the clouds of this plant.
+fn App.hang(mut a: App) needs { stage.Card } {
+    a.hung = true
+    a.puffs = a.plant.puffs()
+    if a.subject == growth.FIELD {
+        a.body.drift_over()
+        medium.drift_map()
+        return
+    }
+    a.body.cloud_over(a.plant, a.puffs)
+    if a.puffs.len() > 0 { medium.cloud_volume(a.body.clouds) }
+}
+
+/// Hands the next program for clouds to the card.
+fn App.order(mut a: App) needs { stage.Card } {
+    let kind = a.kind()
+    if kind == 1 { medium.drift_program(mut a.book, a.ordered[1]) } else { medium.cloud_program(mut a.book, a.ordered[0]) }
+    a.ordered[kind] += 1
+    if !a.lacks() { for i in 0..a.book.names.len() { stage.Card.piece(i.to_u32(), a.book.names[i]) } }
+}
+
+/// Tells the card how stormy it is, and where lightning is.
+fn App.weather(mut a: App, strike: [f32; 4]) { if a.subject == growth.FIELD { a.body.drift_weather(mut a.list, a.night, strike) } else { a.body.weather(mut a.list, a.night, strike) } }
+
+/// Whether a change to this medium could begin without a wait. Asked again and again, it makes a little more of what is missing each time, never much at once, and the plant
+/// goes on moving meanwhile.
+fn App.ready(mut a: App, to: u32) -> bool needs { stage.Card } {
+    if rot.ON || to != body.CLOUD { return true }
+    if a.lacks() {
+        a.order()
+        return false
+    }
+    let kind = a.kind()
+    if a.tried[kind] >= TRIED || a.airy() { return true }
+    // What was asked for last is done first, so that a picture of the old look always gets through between two waits.
+    if stage.Card.making() > 0 || stage.Card.behind() > 1 { return false }
+    if !a.overcast {
+        if a.hung { a.cloud_over() } else { a.hang() }
+        return false
+    }
+    // Nothing has been drawn yet, or no cloud ever hangs here.
+    if a.fresh || kind == 0 && a.puffs.len() == 0 { return true }
+    a.list.begin()
+    a.body.moment(mut a.list, a.frame)
+    a.weather([0.0, 0.0, 0.0, 0.0])
+    let more = if kind == 1 { medium.drift_first_draws(mut a.list, a.body, a.tried[1]) } else { medium.cloud_first_draws(mut a.list, a.body, a.tried[0]) }
+    a.list.run()
+    a.tried[kind] = if more { a.tried[kind] + 1 } else { TRIED }
+    // The canvas still belongs to the picture that was there.
+    let _ = a.draw(a.moment, a.clock)
+    false
+}
+
+/// All first draws are done.
+const TRIED: u32 = 100
+
+/// Time is cut into pieces this long, in seconds. In each there is lightning once or not at all, so there are never more than two flashes in any second.
+const LULL: f32 = 5.6
+
+/// Where lightning is just now, and how bright. It is worked out from the clock alone, comes only where a cloud has grown, and never without wind.
+fn strike(puffs: [growth.Puff], p: growth.Plant, grown: f32, clock: f32, wind: f32, night: f32) -> [f32; 4] {
+    let none: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    if puffs.len() == 0 { return none }
+    let (bright, c) = flash(clock, wind, night)
+    if bright == 0.0 { return none }
+    // Only a deep cloud can be lit from inside, and one that no flower hides. So chance chooses among the large ones that have grown.
+    let large: f32 = 0.0
+    for q in puffs { if stormy(q, grown) { large = std.num.max(large, q.size) } }
+    // Each has a number of its own, and the nearest to the one that chance names is it, so another cloud that grows up in a flash seldom takes it over.
+    let (named, nearest, best) = (c.part(), 9.0f32, puffs.len())
+    for i in 0..puffs.len() {
+        let q = puffs[i]
+        let far_ = std.num.max(q.seed - named, named - q.seed)
+        if far_ < nearest && stormy(q, grown) && q.size > large * 0.62 && clear_of_flowers(puffs, p, q) {
+            nearest = far_
+            best = i
+        }
+    }
+    if best == puffs.len() { return none }
+    let q = puffs[best]
+    let at = growth.add(p.at(q.axis, q.sap).at, q.off)
+    [at[0], at[1], at[2], bright]
+}
+
+/// The same over a meadow, where a flash lights a stretch of low cloud from inside. It stands where the eye looks, more or less, and only where clouds have come.
+fn strike_low(eye: [f32; 3], grown: f32, clock: f32, wind: f32, night: f32) -> [f32; 4] {
+    let none: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    let (bright, c) = flash(clock, wind, night)
+    if bright == 0.0 { return none }
+    let come = body.come_up(grown - 0.15) - 0.5
+    if come < 5.0 { return none }
+    // Of a few places the one where most clouds stand, or it would light nothing but grass.
+    let (x, z, most) = (0.0f32, 0.0f32, 0.0f32)
+    for _ in 0..8 {
+        let turn = std.f32.atan2(-eye[2], -eye[0]) + c.between(-0.55, 0.55)
+        let out = c.between(0.6, 5.0)
+        let (at_x, at_z) = (std.f32.cos(turn) * out, std.f32.sin(turn) * out)
+        let here = body.gathers(at_x, at_z)
+        if here > most {
+            x = at_x
+            z = at_z
+            most = here
+        }
+    }
+    [x, body.ground_high(x, z) + 0.30, z, bright]
+}
+
+/// How bright a flash is just now, 0 for none, and the chance it goes on with.
+fn flash(clock: f32, wind: f32, night: f32) -> (f32, growth.Chance) {
+    let slot = (std.num.max(clock, 0.0) / LULL).to_u32()
+    let c = growth.Chance.of(slot * 7 + 3)
+    if night <= 0.0 || wind <= 0.0 || c.part() > 0.50 { return (0.0, c) }
+    let since = clock - slot.to_f32() * LULL - c.between(0.3, 2.6)
+    let bright = pulse(since) + 0.55 * pulse(since - 0.34)
+    if bright < 0.003 { return (0.0, c) }
+    (bright * night * std.f32.smoothstep(0.0, 0.05, wind), c)
+}
+
+fn stormy(q: growth.Puff, grown: f32) -> bool { q.whole > 0.5 && q.bloom == 0.0 && q.loose < 0.4 && q.birth + q.span * 0.8 <= grown }
+
+fn clear_of_flowers(puffs: [growth.Puff], p: growth.Plant, q: growth.Puff) -> bool {
+    let at = growth.add(p.at(q.axis, q.sap).at, q.off)
+    for f in puffs { if f.bloom > 0.0 && growth.length(growth.sub(growth.add(p.at(f.axis, f.sap).at, f.off), at)) < 0.20 { return false } }
+    true
+}
+
+/// It swells for a moment and dies away more slowly.
+fn pulse(since: f32) -> f32 { if since <= 0.0 { 0.0 } else { std.f32.smoothstep(0.0, 0.11, since) * std.f32.exp(-since * 4.6) } }

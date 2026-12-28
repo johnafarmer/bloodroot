@@ -4,9 +4,9 @@ import packed from '../dist/bloodroot.txt' with { type: 'text' };
 
 /** So many numbers does an air have to know of the plant's camera. */
 const SCENE = 17;
-export const SUBJECTS = ['vine', 'stump', 'field'], MEDIUMS = ['living', 'storybook', 'pixel'];
+export const SUBJECTS = ['vine', 'stump', 'field'], MEDIUMS = ['living', 'storybook', 'pixel', ...(typeof ROTS === 'undefined' ? ['cloud'] : [])];
 
-/** How much of it is night on this page, 0 to 1. A page that dims its meadow says so here. */
+/** How much of it is night on this page, 0 to 1. A page that dims its meadow, or wants a storm in its clouds, says so here. */
 export const moon = { night: 0 };
 
 let module;
@@ -35,14 +35,18 @@ export async function plant(canvas, subject = 'vine', seed = 1) {
     sow: (subject, seed) => api.bloodroot_sow(it, kind(subject), seed),
     size(width, height) { canvas.width = width; canvas.height = height; api.bloodroot_size(it, width, height); },
     room: (x, y, wide, high) => api.bloodroot_room(it, x, y, wide, high),
-    draw(grown, clock) { api.bloodroot_night(it, moon.night); return api.bloodroot_draw(it, grown, clock) === 1; },
+    /** Answers for how many seconds the picture will do. */
+    draw(grown, clock) { api.bloodroot_night(it, moon.night); return api.bloodroot_draw(it, grown, clock); },
     change: (to, x, y, grown) => api.bloodroot_change(it, medium(to), x, y, grown),
     changeFromRoot: (to) => api.bloodroot_change_root(it, medium(to)),
     changes: () => api.bloodroot_changes(it),
+    /** Whether a change to it could begin at once. Until it could, each question gets more of it made. */
+    ready: (to) => api.bloodroot_ready(it, medium(to)) === 1,
     medium: (to) => api.bloodroot_medium(it, medium(to)),
     touch: (x, y, press, grown) => api.bloodroot_touch(it, x, y, press, grown),
     beside: (x, y, grown) => api.bloodroot_beside(it, x, y, grown),
     wind: (strength) => api.bloodroot_wind(it, strength),
+    still: () => api.bloodroot_still(it),
     turn: (yaw, pitch) => api.bloodroot_turn(it, yaw, pitch),
     flush: (from, to) => api.bloodroot_flush(it, from, to),
     scene: (grown) => Array.from({ length: SCENE }, (_, what) => api.bloodroot_scene(it, what, grown)),
@@ -54,11 +58,19 @@ export async function sky(canvas, name) {
   const { card, api } = await open(canvas, true) ?? {};
   if (!card) return null;
   const it = api.bloodroot_sky_start(medium(name));
+  let told = [], until = 0;
   return {
     card,
-    medium: (to) => api.bloodroot_sky_medium(it, medium(to)),
-    change: (to, x, y) => api.bloodroot_sky_change(it, medium(to), x, y),
+    medium(to) { until = 0; api.bloodroot_sky_medium(it, medium(to)); },
+    change(to, x, y) { until = 0; api.bloodroot_sky_change(it, medium(to), x, y); },
+    ready: (to) => api.bloodroot_sky_ready(it, medium(to)) === 1,
     /** `night` is how much of it is night, 0 to 1. */
-    draw(clock, scene, night) { scene.forEach((number, what) => api.bloodroot_sky_scene(it, what, number)); api.bloodroot_sky_draw(it, canvas.width, canvas.height, clock, night); },
+    draw(clock, scene, night) {
+      scene.forEach((number, what) => api.bloodroot_sky_scene(it, what, number));
+      told = [...scene, night];
+      until = clock + api.bloodroot_sky_draw(it, canvas.width, canvas.height, clock, night);
+    },
+    /** The same for a page whose plant goes on: it draws where the plant has moved in the picture, and otherwise only once the last picture has done its time. */
+    follow(clock, scene, night) { if (clock >= until || [...scene, night].some((number, what) => number !== told[what])) this.draw(clock, scene, night); },
   };
 }
